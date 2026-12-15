@@ -48,6 +48,9 @@
   #storeyBar button{padding:6px 9px;min-width:32px;border:0;background:transparent}
   #storeyBar button:hover:not(:disabled){background:rgba(255,255,255,.1)}
   #storeyBar.busy{opacity:.6;pointer-events:none}
+  #storeyBar .vsep{width:1px;align-self:stretch;margin:10px 2px;background:var(--line)}
+  #storeyBar #stAdd{color:#ffb26b;font-weight:600;padding:6px 10px}
+  #storeyBar #stAdd:hover{background:var(--accent-soft)}
   #stName{display:flex;align-items:baseline;gap:6px}
   #stName b{font-weight:600;font-size:13px}
   #stName small{font-size:10.5px;color:var(--muted)}
@@ -374,6 +377,9 @@
     #compassTxt{display:none}
     #compass{padding:0 4px}
   }
+  @media (max-width:1100px){   /* an editor on the right needs the room: tuck the left panel away */
+    body:has(#flEditor.show) #panelBody,body:has(#editor.show) #panelBody,body:has(#dash.show) #panelBody{display:none}
+  }
   @media (max-width:900px){
     :root{--below:calc(var(--top) + var(--barH) * 2 + 20px)}
     #storeyBar{top:calc(var(--top) + var(--barH) + 8px);left:16px;transform:none}
@@ -408,7 +414,7 @@
   <svg class="ic chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
 </button>
 <div id="storeyBar" class="glass" title="Floors of this layout">
-  <button id="stDown" title="Go down a floor (PgDn)">▼</button><button id="stName"></button><button id="stUp" title="Go up a floor (PgUp)">▲</button>
+  <button id="stDown" title="Go down a floor (PgDn)">▼</button><button id="stName"></button><button id="stUp" title="Go up a floor (PgUp)">▲</button><span class="vsep"></span><button id="stAdd" title="Add a floor above">＋ Add floor</button>
 </div>
 <div id="storeyMenu" class="glass"></div>
 <div id="topRight">
@@ -481,6 +487,7 @@
           <li><span>Walk inside</span><span>arrow keys</span></li>
           <li><span>Rename a room</span><span>double-click it</span></li>
           <li><span>Change floor</span><span>PgUp / PgDn</span></li>
+          <li><span>Add a floor above</span><span>＋ Add floor (top)</span></li>
           <li><span>Open a panel</span><span>1 – 5</span></li>
         </ul>
       </details>
@@ -517,11 +524,13 @@
     <section class="pane" data-pane="edit" data-title="Build">
       <div class="tools">
         <button id="floorBtn" class="tool"><span class="ti"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 12h18M12 3v18"/></svg></span>
-          <span><b>Floors</b><small>Draw, resize and re-tile floors · add stairs</small></span></button>
+          <span><b>Floor areas</b><small>Rooms, balconies and stairs on this floor</small></span></button>
         <button id="editBtn" class="tool"><span class="ti"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="1"/><path d="M3 9.7h18M3 14.3h18M9 5v4.7M15 9.7v4.6M9 14.3V19"/></svg></span>
           <span><b>Walls &amp; doors</b><small>Move, split, add walls and doors</small></span></button>
         <button id="winBtn" class="tool"><span class="ti"><svg class="ic" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="1"/><path d="M12 3v18M5 12h14"/></svg></span>
           <span><b>Windows</b><small>Place and size windows</small></span></button>
+        <button id="storeyBtn" class="tool"><span class="ti"><svg class="ic" viewBox="0 0 24 24"><path d="M3 21h18M5 21V12h14v9"/><path d="M7 12V5h10v7"/><path d="M12 7.5v3M10.5 9h3"/></svg></span>
+          <span><b>Add a floor above</b><small id="storeyBtnSub">Build the first floor on top of this one</small></span></button>
         <div class="sep"></div>
         <button id="furnBtn" class="tool"><span class="ti"><svg class="ic" viewBox="0 0 24 24"><path d="M5 11V8a2 2 0 012-2h10a2 2 0 012 2v3"/><path d="M3 13a2 2 0 014 0v1h10v-1a2 2 0 014 0v5H3z"/><path d="M6 18v2M18 18v2"/></svg></span>
           <span><b>Move furniture</b><small>Select, drag and rotate pieces</small></span></button>

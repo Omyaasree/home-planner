@@ -44,7 +44,11 @@ const CSS = `
 #flEditor .end .ok{background:${ACCENT};border-color:${ACCENT};color:#fff;font-weight:600}
 #flEditor .hint{font-size:11px;line-height:1.55;color:#b9a898;margin-top:12px}
 #flEditor .hint b{color:#e8dccf;font-weight:600}
-#flEditor .warn{font-size:11.5px;color:#ffd2a6;margin-top:6px;display:none}
+#flEditor .warn{font-size:11.5px;line-height:1.45;color:#ffd2a6;margin-top:8px;display:none;padding:7px 9px;border-radius:8px;background:rgba(255,170,90,.12)}
+#flEditor .warn button.link,#flEditor .note button.link{all:unset;cursor:pointer;color:#ffb26b;font-weight:600}
+#flEditor .warn button.link:hover,#flEditor .note button.link:hover{text-decoration:underline}
+#flEditor .note{font-size:11.5px;line-height:1.5;color:#c9b8a8;margin:6px 0 2px}
+#flEditor .note b{color:#f6efe7;font-weight:600}
 #flLabels{position:fixed;inset:0;pointer-events:none;z-index:4;overflow:hidden;display:none}
 #flLabels.show{display:block}
 #flLabels div{position:absolute;transform:translate(-50%,-50%);white-space:nowrap;text-align:center;font-size:11px;line-height:1.25;
@@ -64,13 +68,15 @@ export function initFloorEditor(api) {
   const panel = document.createElement('aside');
   panel.id = 'flEditor';
   panel.innerHTML = `
-<div class="t"><b>Edit floors</b><button data-act="cancel" title="Close without changes">✕</button></div>
+<div class="t"><b>Floor areas</b><button data-act="cancel" title="Close without changes">✕</button></div>
+<div class="note">Rooms, balconies and stairs on the <b data-k="storey"></b>.
+  To build a new storey on top, use <button data-act="storey" class="link">＋ Add a floor above</button>.</div>
 <h2>Tools</h2>
-<div class="seg"><button data-tool="select">Select / Move</button><button data-tool="add">＋ Add floor</button><button data-tool="stairs">＋ Add stairs</button></div>
-<h2 data-k="matH">Material for new floors</h2>
+<div class="seg"><button data-tool="select">Select / Move</button><button data-tool="add">＋ Add area</button><button data-tool="stairs">＋ Add stairs</button></div>
+<h2 data-k="matH">Material for new areas</h2>
 <div class="mats">${Object.entries(M).map(([k, n]) => `<button class="mat" data-mat="${k}"><i style="background-image:url(${api.swatch(k)})"></i>${n}</button>`).join('')}</div>
-<h2>Selected floor</h2>
-<div class="empty" data-k="empty">Click a floor to select it, or use ＋ Add floor and drag out a rectangle.</div>
+<h2>Selected area</h2>
+<div class="empty" data-k="empty">Click an area to select it, or use ＋ Add area and drag out a rectangle.</div>
 <div data-k="insp">
   <div class="row"><span>Name</span><input type="text" data-k="name" maxlength="40" spellcheck="false" autocomplete="off"></div>
   <div class="row"><span>Kind</span><select data-k="kind"><option value="">Indoor room</option><option value="balcony">Balcony / terrace (open sky)</option><option value="stairs">Staircase (up to the floor above)</option></select></div>
@@ -88,7 +94,7 @@ export function initFloorEditor(api) {
 <div class="btns"><button data-act="undo">Undo</button><button data-act="reset">Reset to the plan's floors</button><button data-act="clear" class="danger">Remove all</button></div>
 <div class="end"><button data-act="cancel">Cancel</button><button data-act="done" class="ok">Done — apply</button></div>
 <div class="hint">
-  <b>＋ Add floor</b>: drag a rectangle on the ground (keeps adding until <b>Esc</b>) ·
+  <b>＋ Add area</b>: drag a rectangle on the ground (keeps adding until <b>Esc</b>) ·
   <b>＋ Add stairs</b>: drag out a flight (about 3½′ × 13′) — it rises to the floor above and cuts a stairwell in it ·
   <b>Click</b> a floor to select it · <b>drag</b> it to move · drag the <b>orange handles</b> to resize ·
   edges snap to other floors and walls (hold <b>Alt</b> for free placement) · <b>arrow keys</b> nudge 6″ ·
@@ -247,7 +253,7 @@ export function initFloorEditor(api) {
     const p = sel();
     el.insp.style.display = p ? '' : 'none';
     el.empty.style.display = p ? 'none' : '';
-    el.matH.textContent = p ? 'Material (selected floor)' : 'Material for new floors';
+    el.matH.textContent = p ? 'Material (selected area)' : 'Material for new areas';
     const active = p ? p.floor : newMat;
     panel.querySelectorAll('[data-mat]').forEach(b => b.classList.toggle('on', b.dataset.mat === active));
     if (p) {
@@ -263,9 +269,17 @@ export function initFloorEditor(api) {
     const inside = api.unionArea(pieces.filter(x => x.type !== 'balcony').map(x => x.r));
     const flights = pieces.filter(x => x.type === 'stairs').length;
     const out = api.unionArea(pieces.filter(x => x.type === 'balcony').map(x => x.r));
-    el.sum.textContent = `${pieces.length} floor${pieces.length === 1 ? '' : 's'} · ${Math.round(inside).toLocaleString()} sq.ft indoors${out ? ` · ${Math.round(out)} sq.ft outdoors` : ''}${flights ? ` · ${flights} stair${flights > 1 ? 's' : ''} up` : ''}`;
-    el.warn.style.display = pieces.length ? 'none' : 'block';
-    el.warn.textContent = 'No floors left — add at least one before you apply.';
+    el.sum.textContent = `${pieces.length} area${pieces.length === 1 ? '' : 's'} · ${Math.round(inside).toLocaleString()} sq.ft indoors${out ? ` · ${Math.round(out)} sq.ft outdoors` : ''}${flights ? ` · ${flights} stair${flights > 1 ? 's' : ''} up` : ''}`;
+    const warns = [];
+    if (!pieces.length) warns.push('No areas left: add at least one before you apply.');
+    const sp = sel();
+    if (sp?.type === 'stairs') {                         // a flight climbs a full storey (10 ft): it needs a long run
+      const run = sp.dir === 'e' || sp.dir === 'w' ? sp.r[2] - sp.r[0] : sp.r[3] - sp.r[1];
+      if (run < 9) warns.push(`These stairs are only ${formatFtIn(run)} long, so they're very steep. A flight that climbs one floor needs about 12–14 ft.`);
+    }
+    if (flights && !api.hasAbove()) warns.push('There’s no floor above yet for these stairs to reach. <button class="link" data-act="storey">＋ Add a floor above</button>');
+    el.warn.style.display = warns.length ? 'block' : 'none';
+    el.warn.innerHTML = warns.join('<br><br>');
     panel.querySelector('[data-act="undo"]').disabled = !undoStack.length;
     panel.querySelector('[data-act="done"]').disabled = !pieces.length;
   }
@@ -324,6 +338,7 @@ export function initFloorEditor(api) {
       case 'clear': if (pieces.length) { pushUndo(); pieces = []; selId = null; changedAll(); } break;
       case 'cancel': exit(false); break;
       case 'done': exit(true); break;
+      case 'storey': api.addStorey(); break;
     }
   });
 
@@ -468,6 +483,7 @@ export function initFloorEditor(api) {
     controls.mouseButtons.LEFT = -1;
     api.showRoomLabels(false);
     over.visible = true;
+    el.storey.textContent = api.storey().toLowerCase();
     panel.classList.add('show'); layer.classList.add('show');
     btn?.classList.add('on');
     setTool('select');

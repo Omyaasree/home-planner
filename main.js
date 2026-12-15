@@ -2026,7 +2026,7 @@ if (PLANS[PLAN].title || LEVEL) {
   document.getElementById('planTitle').innerHTML = LEVEL ? `${escH(STOREYS[LEVEL].name)}<br>${escH(own ? 'Your own floor plan' : P.name)}`
     : own ? 'Your Floor Plan<br>Custom Layout' : P.title;
   document.getElementById('planSub').textContent = LEVEL ? `Floor ${LEVEL + 1} of ${STOREYS.length} · use the floor switcher at the top to change floors`
-    : own ? 'Floors drawn with Edit → Floors · add walls with Edit → Walls' : P.sub;
+    : own ? 'Floor areas drawn with Build → Floor areas · add walls with Build → Walls & doors' : P.sub;
   const inside = unionArea(ROOMS.filter(r => r.dims && r.type !== 'balcony').map(r => r.r));
   const out = unionArea(ROOMS.filter(r => r.dims && r.type === 'balcony').map(r => r.r));
   document.getElementById('areaTable').innerHTML = (P.sba ? `<tr><td>Super Built-up (video)</td><td>${P.sba}</td></tr>` : '')
@@ -2864,6 +2864,9 @@ try {
     swatch: k => (CANVASES[k] || CANVASES.tile)[0].toDataURL(),
     showRoomLabels: on => { labelLayer.style.display = on ? '' : 'none'; },
     exitOthers: () => { if (mode === 'walk') setMode('3d'); if (fm.on) setFurnMode(false); if (editor?.isEditing()) editor.exit(); },
+    storey: () => STOREYS[LEVEL].name,
+    hasAbove: () => LEVEL < STOREYS.length - 1,
+    addStorey: () => addStorey(),
   });
   // opening the wall / window editor closes the floor editor first (applying its changes)
   for (const id of ['editBtn', 'winBtn']) document.getElementById(id)?.addEventListener('click', e => {
@@ -2908,7 +2911,7 @@ async function addStorey() {
   const first = await ask({
     title: `Add the ${storeyName(n).toLowerCase()}`,
     msg: `It goes on top of the ${below}. By default it gets the same floors and walls as the ${below}, lined up exactly, with no furniture `
-      + '(the pieces wait in the Furniture Dashboard\'s storage). Then change it however you like with Edit Walls and Edit Floors. '
+      + '(the pieces wait in Furniture storage). Then change it however you like with Build → Walls & doors and Build → Floor areas. '
       + 'Or start it from one of the starter layouts instead.',
     buttons: [{ label: 'Cancel', value: null }, { label: 'Use a starter layout…', value: 'starter' }, { label: 'Copy the floor below', value: 'copy', cls: 'on' }],
   });
@@ -2918,7 +2921,7 @@ async function addStorey() {
     choice = await ask({
       title: `Start the ${storeyName(n).toLowerCase()} from…`,
       msg: 'A starter layout comes with its own rooms, walls and furniture. An empty floor gets outer walls the size of the floor below. '
-        + 'To walk between floors, add stairs on the floor below (Edit → Edit Floors → ＋ Add stairs).',
+        + 'To walk between floors, add stairs on the floor below (Build → Floor areas → ＋ Add stairs).',
       buttons: [{ label: 'Back', value: 'back' }, ...['studio', 'onebhk', 'twobhk', 'loft'].map(id => ({ label: PLANS[id].name, value: id })), { label: 'Empty floor', value: 'blank', cls: 'on' }],
     });
     if (choice === 'back') return addStorey();
@@ -2994,6 +2997,9 @@ function renderStoreys() {
   document.getElementById('stName').innerHTML = `<b>${escH(STOREYS[LEVEL].name)}</b>${STOREYS.length > 1 ? `<small>${LEVEL + 1} / ${STOREYS.length}</small>` : ''}<i>▾</i>`;
   document.getElementById('stUp').disabled = LEVEL >= STOREYS.length - 1;
   document.getElementById('stDown').disabled = LEVEL <= 0;
+  const next = storeyName(STOREYS.length).toLowerCase(), top = STOREYS[STOREYS.length - 1].name.toLowerCase();
+  document.getElementById('stAdd').title = `Add the ${next} on top of the ${top}`;
+  const sb = document.getElementById('storeyBtnSub'); if (sb) sb.textContent = `Build the ${next} on top of the ${top}`;
   const rows = STOREYS.map((st, k) => ({ st, k })).reverse().map(({ st, k }) => `
     <div class="sr${k === LEVEL ? ' cur' : ''}" data-k="${k}">
       <button class="go" data-a="go"><b>${escH(st.name)}</b><small>${k === LEVEL ? '● you are here · ' : ''}${escH(k ? PLAN_NAME[st.plan] : PLAN_NAME[GROUND])}${stairsOf(k).length ? ' · stairs up' : ''}</small></button>
@@ -3002,13 +3008,15 @@ function renderStoreys() {
   storeyMenu.innerHTML = `<div class="sh">Floors in this layout</div>${rows}
     <button class="add" data-a="add">＋ Add a floor above</button>
     <label class="chk"><input type="checkbox" data-a="above" ${showAbove ? 'checked' : ''}> Show the floors above in 3D</label>
-    <div class="hint">Stairs: Edit → Edit Floors → <b>＋ Add stairs</b> on the lower floor, then walk up them in the walk-through.
+    <div class="hint">Stairs: Build → Floor areas → <b>＋ Add stairs</b> on the lower floor, then walk up them in the walk-through.
       <b>PgUp / PgDn</b> also change floors.</div>`;
 }
 if (storeyBar) {
   renderStoreys();
   document.getElementById('stUp').onclick = () => switchLevel(LEVEL + 1, { y: 0 });
   document.getElementById('stDown').onclick = () => switchLevel(LEVEL - 1, { y: 0 });
+  document.getElementById('stAdd').onclick = () => { storeyMenu.classList.remove('show'); addStorey(); };
+  document.getElementById('storeyBtn')?.addEventListener('click', () => addStorey());
   document.getElementById('stName').onclick = e => { e.stopPropagation(); storeyMenu.classList.toggle('show'); };
   addEventListener('pointerdown', e => { if (!storeyMenu.contains(e.target) && !storeyBar.contains(e.target)) storeyMenu.classList.remove('show'); });
   storeyMenu.addEventListener('click', e => {
