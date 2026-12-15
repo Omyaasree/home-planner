@@ -1202,6 +1202,7 @@ function buildStorey(k) {
     const d = JSON.parse(localStorage.getItem(keyOf(k, 'furn')) || 'null');
     if (d && d.names?.join('|') === sink.items.map(o => o.userData.item.name).join('|'))
       d.s.forEach(([x, z, r, del], i) => { const o = sink.items[i]; if (o) { o.position.x = x; o.position.z = z; o.rotation.y = r; o.visible = !del; } });
+    else if (d?.stored === 'all') sink.items.forEach(o => (o.visible = false));
   } catch {}
   if (k < LEVEL) {                                       // roof (a terrace where the floor above doesn't reach)
     const up = stairsOf(k).map(s => s.r);
@@ -1703,6 +1704,7 @@ const saveFurn = () => localStorage.setItem(FURN_KEY, JSON.stringify({ names: it
 try {
   const d = JSON.parse(localStorage.getItem(FURN_KEY));
   if (d && d.names?.join('|') === items.map(g => g.userData.item.name).join('|')) setState(d.s);
+  else if (d?.stored === 'all') { items.forEach(g => (g.visible = false)); saveFurn(); }   // a copied floor: furniture starts in storage
 } catch {}
 const pushUndo = () => { fm.undo.push(snapState()); if (fm.undo.length > 100) fm.undo.shift(); updateBar(); };
 
@@ -2853,14 +2855,41 @@ function outlineBelow(k) {
   return ps.reduce((b, p) => [Math.min(b[0], p.r[0]), Math.min(b[1], p.r[1]), Math.max(b[2], p.r[2]), Math.max(b[3], p.r[3])], [1e9, 1e9, -1e9, -1e9]);
 }
 async function addStorey() {
-  const n = STOREYS.length;
-  const choice = await ask({
+  const n = STOREYS.length, below = STOREYS[n - 1].name.toLowerCase();
+  const first = await ask({
     title: `Add the ${storeyName(n).toLowerCase()}`,
-    msg: `It goes on top of the ${STOREYS[n - 1].name.toLowerCase()}. Start it as an empty floor with outer walls the size of the floor below, or from a starter layout. `
-      + 'To walk between floors, add stairs on the floor below (Edit → Edit Floors → ＋ Add stairs).',
-    buttons: [{ label: 'Cancel', value: null }, ...['studio', 'onebhk', 'twobhk', 'loft'].map(id => ({ label: PLANS[id].name, value: id })), { label: 'Empty floor', value: 'blank', cls: 'on' }],
+    msg: `It goes on top of the ${below}. By default it gets the same floors and walls as the ${below}, lined up exactly, with no furniture `
+      + '(the pieces wait in the Furniture Dashboard\'s storage). Then change it however you like with Edit Walls and Edit Floors. '
+      + 'Or start it from one of the starter layouts instead.',
+    buttons: [{ label: 'Cancel', value: null }, { label: 'Use a starter layout…', value: 'starter' }, { label: 'Copy the floor below', value: 'copy', cls: 'on' }],
   });
-  if (!choice) return;
+  if (!first) return;
+  let choice = first;
+  if (first === 'starter') {
+    choice = await ask({
+      title: `Start the ${storeyName(n).toLowerCase()} from…`,
+      msg: 'A starter layout comes with its own rooms, walls and furniture. An empty floor gets outer walls the size of the floor below. '
+        + 'To walk between floors, add stairs on the floor below (Edit → Edit Floors → ＋ Add stairs).',
+      buttons: [{ label: 'Back', value: 'back' }, ...['studio', 'onebhk', 'twobhk', 'loft'].map(id => ({ label: PLANS[id].name, value: id })), { label: 'Empty floor', value: 'blank', cls: 'on' }],
+    });
+    if (choice === 'back') return addStorey();
+    if (!choice) return;
+  }
+  if (choice === 'copy') {
+    const src = n - 1, plan = planOf(src);
+    const wl = loadWalls(keyOf(src, 'walls')) || generateWalls(PLANS[plan].rooms);
+    const pieces = piecesOf(src).filter(p => p.type !== 'stairs');   // stairs below become the stairwell here
+    const names = localStorage.getItem(keyOf(src, 'names'));
+    STOREYS.push({ name: storeyName(n), plan });
+    for (const kind of ['walls', 'furn', 'names', 'floors']) localStorage.removeItem(keyOf(n, kind));
+    localStorage.removeItem(keyOf(n, 'furn') + '-mine');
+    localStorage.setItem(keyOf(n, 'walls'), JSON.stringify(wl));
+    localStorage.setItem(keyOf(n, 'floors'), JSON.stringify(pieces));
+    if (names) localStorage.setItem(keyOf(n, 'names'), names);
+    localStorage.setItem(keyOf(n, 'furn'), JSON.stringify({ stored: 'all' }));   // plan furniture starts in storage
+    saveStoreys();
+    return switchLevel(n);
+  }
   STOREYS.push({ name: storeyName(n), plan: choice });
   for (const kind of ['walls', 'furn', 'names', 'floors']) localStorage.removeItem(keyOf(n, kind));
   const b = choice === 'blank' && outlineBelow(n - 1);
