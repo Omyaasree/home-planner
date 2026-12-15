@@ -93,7 +93,24 @@ for (const P of Object.values(PLANS)) for (const r of P.rooms) if (r.name && !r.
   const f = v => { const i = Math.round(v * 12); return `${Math.floor(i / 12)}'${i % 12}"`; };
   r.dims = `≈ ${f(w)} × ${f(d)}`; r.area = w * d;
 }
-const PLAN = PLANS[localStorage.getItem('bhk-plan')] ? localStorage.getItem('bhk-plan') : 'video';
+/* Storeys: a layout can have several floors stacked up. Index 0 is the ground floor (its plan is the
+   layout's plan, `bhk-plan`); each floor above has its own plan, walls, floors and furniture, kept under
+   the same keys with an `@<level>` suffix. Only the floor you are on is live (editable, walkable);
+   the others are drawn above / below it. Switching floors reloads the page, keeping your view. */
+const LEVEL_H = 10;                                      // floor-to-floor height: 9.5 ft walls + slab
+const storeyName = i => ['Ground floor', 'First floor', 'Second floor', 'Third floor', 'Fourth floor'][i] || `Floor ${i}`;
+const GROUND = PLANS[localStorage.getItem('bhk-plan')] ? localStorage.getItem('bhk-plan') : 'video';
+const STOREYS = (() => {
+  try {
+    const s = JSON.parse(localStorage.getItem('bhk-storeys') || 'null');
+    if (Array.isArray(s) && s.length) return s.map((x, i) => ({ name: String(x?.name || storeyName(i)).slice(0, 40), ...(i ? { plan: PLANS[x?.plan] ? x.plan : 'blank' } : {}) }));
+  } catch {}
+  return [{ name: storeyName(0) }];
+})();
+const LEVEL = Math.min(STOREYS.length - 1, Math.max(0, parseInt(localStorage.getItem('bhk-level'), 10) || 0));
+const planOf = k => (k ? STOREYS[k].plan : GROUND);
+const SUF = k => (k ? `@${k}` : '');
+const PLAN = planOf(LEVEL);
 // browser storage for the working copy of each plan (a saved layout is a copy of these)
 const KEYS = {
   video:    { walls: 'bhk-video-walls-v2', furn: 'bhk-video-furniture-v2', names: 'bhk-video-room-names' },
@@ -105,7 +122,8 @@ for (const id in KEYS) KEYS[id].floors ||= `bhk-${id}-floors`;
    pieces are stored per layout — { id, name, r:[x0,z0,x1,z1], floor, type } — and replace the plan's
    rooms (ducts stay). The plan's own rooms still seed the default walls. */
 const PLAN_ROOMS = PLANS[PLAN].rooms;
-const FLOORS_KEY = KEYS[PLAN].floors;
+const keyOf = (k, kind) => KEYS[planOf(k)][kind] + SUF(k);  // storage key of one storey's walls / furn / names / floors
+const FLOORS_KEY = keyOf(LEVEL, 'floors');
 // area covered by a set of rectangles, counting overlaps once
 function unionArea(rects) {
   const xs = [...new Set(rects.flatMap(r => [r[0], r[2]]))].sort((a, b) => a - b);
@@ -120,18 +138,49 @@ function unionArea(rects) {
   }
   return a;
 }
-const toPiece = r => ({ id: r.id, name: r.name || '', r: [...r.r], floor: r.floor, ...(r.type && r.type !== 'duct' ? { type: r.type } : {}) });
-const storedFloors = (() => {
+const toPiece = r => ({ id: r.id, name: r.name || '', r: [...r.r], floor: r.floor, ...(r.type && r.type !== 'duct' ? { type: r.type } : {}), ...(r.dir ? { dir: r.dir } : {}) });
+function readFloors(k) {                                 // a storey's drawn floors, or null = its plan's rooms
   try {
-    const f = JSON.parse(localStorage.getItem(FLOORS_KEY) || 'null');
+    const f = JSON.parse(localStorage.getItem(keyOf(k, 'floors')) || 'null');
     return Array.isArray(f) ? f.filter(p => Array.isArray(p?.r) && p.r.length === 4 && p.r.every(Number.isFinite) && p.r[2] > p.r[0] && p.r[3] > p.r[1]) : null;
   } catch { return null; }
-})();
+}
+const piecesOf = k => readFloors(k) || PLANS[planOf(k)].rooms.filter(r => r.type !== 'duct').map(toPiece);
+const storedFloors = readFloors(LEVEL);
+/* stairs are floor pieces of kind 'stairs'; dir = the way you walk going up (n = towards the top of the plan).
+   They rise to the storey above, which gets a stairwell cut into its floor. */
+const stairsOf = k => (k >= 0 && k < STOREYS.length ? piecesOf(k).filter(p => p.type === 'stairs').map(p => ({ r: p.r.map(Number), dir: 'nsew'.includes(p.dir) && p.dir ? p.dir : 'n' })) : []);
+const UP_STAIRS = stairsOf(LEVEL);                       // stairs on this floor, going up
+const HOLES = stairsOf(LEVEL - 1);                       // stairwells in this floor (stairs coming up from below)
+// 0 at the bottom of a flight, 1 at the top; null when (x, z) is not on it
+function stairT(s, x, z) {
+  const [x0, z0, x1, z1] = s.r;
+  if (x < x0 || x > x1 || z < z0 || z > z1) return null;
+  return s.dir === 'n' ? (z1 - z) / (z1 - z0) : s.dir === 's' ? (z - z0) / (z1 - z0) : s.dir === 'e' ? (x - x0) / (x1 - x0) : (x1 - x) / (x1 - x0);
+}
+// rectangle a minus the rectangles in `holes` → list of rectangles
+function cutRects(a, holes) {
+  let out = [a];
+  for (const h of holes) {
+    const next = [];
+    for (const r of out) {
+      const ix0 = Math.max(r[0], h[0]), iz0 = Math.max(r[1], h[1]), ix1 = Math.min(r[2], h[2]), iz1 = Math.min(r[3], h[3]);
+      if (ix0 >= ix1 - 1e-6 || iz0 >= iz1 - 1e-6) { next.push(r); continue; }
+      if (r[1] < iz0) next.push([r[0], r[1], r[2], iz0]);
+      if (iz1 < r[3]) next.push([r[0], iz1, r[2], r[3]]);
+      if (r[0] < ix0) next.push([r[0], iz0, ix0, iz1]);
+      if (ix1 < r[2]) next.push([ix1, iz0, r[2], iz1]);
+    }
+    out = next;
+  }
+  return out;
+}
 const ROOMS = !storedFloors ? PLAN_ROOMS : [
   ...storedFloors.map(p => {
     const o = PLAN_ROOMS.find(r => r.id && r.id === p.id);
     const r = { id: p.id || `f${Math.random().toString(36).slice(2, 7)}`, name: String(p.name || ''), r: p.r.map(Number), floor: p.floor || 'tile',
-      ...(p.type === 'balcony' || p.type === 'hall' ? { type: p.type } : {}), ...(o ? { note: o.note, sides: o.sides } : {}) };
+      ...(['balcony', 'hall', 'stairs'].includes(p.type) ? { type: p.type } : {}), ...(p.type === 'stairs' ? { dir: 'nsew'.includes(p.dir) && p.dir ? p.dir : 'n' } : {}),
+      ...(o ? { note: o.note, sides: o.sides } : {}) };
     if (o && o.dims && o.r.join() === r.r.join()) { r.dims = o.dims; r.area = o.area; }
     else if (r.name) {
       const w = r.r[2] - r.r[0], d = r.r[3] - r.r[1];
@@ -143,17 +192,17 @@ const ROOMS = !storedFloors ? PLAN_ROOMS : [
   ...PLAN_ROOMS.filter(r => r.type === 'duct'),
 ];
 // room names can be changed per layout: { roomId: 'New name' }
-const NAMES_KEY = KEYS[PLAN].names;
+const NAMES_KEY = keyOf(LEVEL, 'names');
 for (const r of ROOMS) r.defName = r.name;
 try { const n = JSON.parse(localStorage.getItem(NAMES_KEY) || '{}'); for (const r of ROOMS) if (r.id && n[r.id]) r.name = n[r.id]; } catch {}
 
 const WALL_T = 0.4, DOOR_H = 7, SILL_H = 3, HEAD_H = 7, FULL_H = 9.5, RAIL_H = 3.5;
 const BBOX = !ROOMS.some(r => r.type !== 'duct') ? [0, 0, 32, 25] : ROOMS.reduce((b, r) => [Math.min(b[0], r.r[0]), Math.min(b[1], r.r[1]), Math.max(b[2], r.r[2]), Math.max(b[3], r.r[3])], [1e9, 1e9, -1e9, -1e9]);
 const CENTER = new THREE.Vector3((BBOX[0] + BBOX[2]) / 2, 0, (BBOX[1] + BBOX[3]) / 2);
-const STORE_KEY = KEYS[PLAN].walls;
+const STORE_KEY = keyOf(LEVEL, 'walls');
 
 /* ---------------- default walls from room data ---------------- */
-function generateWalls() {
+function generateWalls(planRooms = PLAN_ROOMS) {
   const PRI = { rail: 1, wall: 2, window: 3, slider: 3, door: 4, none: 5 };
   const lines = new Map();
   const getLine = (o, c) => { const k = o + c; if (!lines.has(k)) lines.set(k, { o, c, cells: new Map() }); return lines.get(k); };
@@ -163,7 +212,7 @@ function generateWalls() {
       if (!cur || PRI[type] > PRI[cur]) L.cells.set(i, type);
     }
   };
-  for (const r of PLAN_ROOMS) {
+  for (const r of planRooms) {
     if (r.type === 'duct' || r.type === 'hall') continue;
     const [x0, z0, x1, z1] = r.r;
     for (const side of ['n', 's', 'e', 'w']) {
@@ -177,7 +226,7 @@ function generateWalls() {
     }
   }
   // no walls inside duct rectangles (keeps shafts clean)
-  const inDuct = (x, z) => PLAN_ROOMS.some(r => r.type === 'duct' && x > r.r[0] + 0.01 && x < r.r[2] - 0.01 && z > r.r[1] + 0.01 && z < r.r[3] - 0.01);
+  const inDuct = (x, z) => planRooms.some(r => r.type === 'duct' && x > r.r[0] + 0.01 && x < r.r[2] - 0.01 && z > r.r[1] + 0.01 && z < r.r[3] - 0.01);
   const segs = [];
   for (const L of lines.values()) {
     const idx = [...L.cells.keys()].sort((a, b) => a - b);
@@ -199,9 +248,9 @@ function generateWalls() {
   segs.forEach((s, i) => { s.id = i + 1; s.t = s.type === 'rail' ? 0.25 : WALL_T; });
   return segs;
 }
-function loadWalls() {
+function loadWalls(key = STORE_KEY) {
   try {
-    const a = JSON.parse(localStorage.getItem(STORE_KEY));
+    const a = JSON.parse(localStorage.getItem(key));
     if (Array.isArray(a) && a.every(w => ['x1', 'z1', 'x2', 'z2', 'id'].every(k => typeof w[k] === 'number'))) return a;
   } catch {}
   return null;
@@ -247,7 +296,7 @@ scene.add(sun, sun.target);
 
 const ground = new THREE.Mesh(new THREE.CircleGeometry(140, 64), new THREE.MeshStandardMaterial({ color: 0x6e5444, roughness: 1 }));
 ground.rotation.x = -Math.PI / 2;
-ground.position.set(CENTER.x, -0.45, CENTER.z);
+ground.position.set(CENTER.x, -0.45 - LEVEL * LEVEL_H, CENTER.z);   // under the ground floor
 ground.receiveShadow = true;
 scene.add(ground);
 
@@ -339,33 +388,62 @@ const floorGroup = new THREE.Group(); scene.add(floorGroup);
 const floorMeshes = [];
 const floorTex = {};                                  // one texture per material, shared by every piece
 const slabGeo = new THREE.BoxGeometry(1, 0.4, 1);     // unit slab, scaled to each piece
-// Lay one floor slab per piece. Later pieces draw on top where they overlap (polygon offset by order).
-function buildFloors(list) {
-  for (const m of floorMeshes) { m.material[2].map.dispose(); m.material[2].dispose(); floorGroup.remove(m); }
-  floorMeshes.length = 0;
-  list.filter(r => r.type !== 'duct').forEach((r, i) => {
-    const key = CANVASES[r.floor] ? r.floor : 'tile';
-    if (!floorTex[key]) {
-      const t = floorTex[key] = new THREE.CanvasTexture(CANVASES[key][0]);
-      t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
-    }
-    const top = new THREE.MeshStandardMaterial({ map: floorTex[key].clone(), roughness: ['tile', 'kitchen'].includes(key) ? 0.45 : 0.8, emissive: 0xe8822a, emissiveIntensity: 0,
-      polygonOffset: i > 0, polygonOffsetFactor: -i * 0.6, polygonOffsetUnits: -i * 2 });
-    top.map.needsUpdate = true;
-    const m = new THREE.Mesh(slabGeo, [slabSide, slabSide, top, slabSide, slabSide, slabSide]);
-    m.receiveShadow = true;
-    m.userData.room = r;
-    r.topMat = top;
-    placeFloor(m);
-    floorGroup.add(m);
-    floorMeshes.push(m);
-  });
+// Lay one floor slab per piece (cut around stairwells). Later pieces draw on top where they overlap.
+function floorSlab(group, r, rect, i) {
+  const key = CANVASES[r.floor] ? r.floor : 'tile';
+  if (!floorTex[key]) {
+    const t = floorTex[key] = new THREE.CanvasTexture(CANVASES[key][0]);
+    t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
+  }
+  const top = new THREE.MeshStandardMaterial({ map: floorTex[key].clone(), roughness: ['tile', 'kitchen'].includes(key) ? 0.45 : 0.8, emissive: 0xe8822a, emissiveIntensity: 0,
+    polygonOffset: i > 0, polygonOffsetFactor: -i * 0.6, polygonOffsetUnits: -i * 2 });
+  top.map.needsUpdate = true;
+  const m = new THREE.Mesh(slabGeo, [slabSide, slabSide, top, slabSide, slabSide, slabSide]);
+  m.receiveShadow = true; m.castShadow = group !== floorGroup;
+  m.userData.room = r; m.userData.rect = rect;
+  placeFloor(m);
+  group.add(m);
+  return m;
 }
 function placeFloor(m) {                              // size / position a slab from its piece (cheap: used while dragging)
-  const r = m.userData.room, [x0, z0, x1, z1] = r.r, w = x1 - x0, d = z1 - z0, ft = (CANVASES[r.floor] || CANVASES.tile)[1];
+  const r = m.userData.room, [x0, z0, x1, z1] = m.userData.rect || r.r, w = x1 - x0, d = z1 - z0, ft = (CANVASES[r.floor] || CANVASES.tile)[1];
   m.scale.set(w, 1, d);
   m.position.set(x0 + w / 2, -0.2, z0 + d / 2);
   m.material[2].map.repeat.set(w / ft, d / ft);
+}
+// a flight of 16 open treads on a central stringer, rising LEVEL_H towards s.dir
+const stepMat = mat(0xa98058, { roughness: 0.55 }), stringerMat = mat(0x2d2a28, { roughness: 0.5 }), stairRailMat = mat(0x2d2a28, { metalness: 0.6, roughness: 0.35 });
+function stairMeshes(group, s) {
+  const [x0, z0, x1, z1] = s.r, n = 16, rise = LEVEL_H / n, alongZ = s.dir === 'n' || s.dir === 's';
+  const len = alongZ ? z1 - z0 : x1 - x0, wid = alongZ ? x1 - x0 : z1 - z0, tread = len / n;
+  const at = t => (s.dir === 'n' ? [0, z1 - t * len] : s.dir === 's' ? [0, z0 + t * len] : s.dir === 'e' ? [x0 + t * len, 0] : [x1 - t * len, 0]);
+  const g = new THREE.Group(); g.userData.stairs = true; group.add(g);
+  for (let i = 0; i < n; i++) {
+    const [ax, az] = at((i + 0.5) / n), y = (i + 1) * rise - 0.09;
+    if (alongZ) box(g, wid - 0.1, 0.18, tread + 0.06, (x0 + x1) / 2, y, az, stepMat);
+    else box(g, tread + 0.06, 0.18, wid - 0.1, ax, y, (z0 + z1) / 2, stepMat);
+  }
+  const diag = Math.hypot(len, LEVEL_H), ang = Math.atan2(LEVEL_H, len);
+  const str = box(g, alongZ ? 0.6 : diag, 0.35, alongZ ? diag : 0.6, (x0 + x1) / 2, LEVEL_H / 2 - 0.35, (z0 + z1) / 2, stringerMat);
+  if (alongZ) str.rotation.x = s.dir === 'n' ? ang : -ang; else str.rotation.z = s.dir === 'e' ? ang : -ang;
+  // a slim handrail on one side, 3 ft above the treads
+  const rail = box(g, alongZ ? 0.12 : diag, 0.12, alongZ ? diag : 0.12, alongZ ? x1 - 0.1 : (x0 + x1) / 2, LEVEL_H / 2 + 3, alongZ ? (z0 + z1) / 2 : z1 - 0.1, stairRailMat);
+  if (alongZ) rail.rotation.x = str.rotation.x; else rail.rotation.z = str.rotation.z;
+  return g;
+}
+const stairGroup = new THREE.Group(); scene.add(stairGroup);
+function buildFloors(list) {
+  for (const m of floorMeshes) { m.material[2].map.dispose(); m.material[2].dispose(); floorGroup.remove(m); }
+  floorMeshes.length = 0;
+  stairGroup.traverse(o => o.geometry && o.geometry.dispose()); stairGroup.clear();
+  const holes = HOLES.map(h => h.r);
+  list.filter(r => r.type !== 'duct').forEach((r, i) => {
+    const mats = [];
+    for (const rect of cutRects(r.r, holes)) { const m = floorSlab(floorGroup, r, holes.length ? rect : null, i); floorMeshes.push(m); mats.push(m.material[2]); }
+    // hover highlight lights up every part of a piece that a stairwell split
+    r.topMat = mats.length === 1 ? mats[0] : { set emissiveIntensity(v) { for (const m of mats) m.emissiveIntensity = v; }, get emissiveIntensity() { return mats[0]?.emissiveIntensity || 0; } };
+    if (r.type === 'stairs') stairMeshes(stairGroup, { r: r.r, dir: r.dir || 'n' });
+  });
 }
 buildFloors(ROOMS);
 
@@ -414,11 +492,13 @@ const FIX_ON = 0xfff4dc, FIX_OFF = 0x8d877f;
       lr.kinds.add('wall'); lr.mats.wall = [m];
       continue;
     }
-    const c = new THREE.Mesh(new THREE.PlaneGeometry(w, d), ceilMat);
-    c.rotation.x = Math.PI / 2;                       // faces down into the room
-    c.position.set(x0 + w / 2, FULL_H, z0 + d / 2);
-    c.castShadow = true;
-    interior.add(c);
+    for (const [cx0, cz0, cx1, cz1] of cutRects(r.r, UP_STAIRS.map(s => s.r))) {   // open above stairs going up
+      const c = new THREE.Mesh(new THREE.PlaneGeometry(cx1 - cx0, cz1 - cz0), ceilMat);
+      c.rotation.x = Math.PI / 2;                       // faces down into the room
+      c.position.set((cx0 + cx1) / 2, FULL_H, (cz0 + cz1) / 2);
+      c.castShadow = true;
+      interior.add(c);
+    }
     if (!r.name && r.type !== 'hall') continue;
     if (!r.id) r.id = `hall${x0}_${z0}`;
     const lr = addLight(r, x0 + w / 2, FULL_H - 1.2, z0 + d / 2, Math.hypot(w, d) * 1.1 + 4, Math.min(60, 9 + area * 0.18));
@@ -447,7 +527,7 @@ const FIX_ON = 0xfff4dc, FIX_OFF = 0x8d877f;
 // a material that glows when its fixture is switched on (furniture lamps, pendants, mirror lights)
 function fixtureMat(kind, item, color = 0xfff0d8, glow = 0xffc27a) {
   const m = new THREE.MeshStandardMaterial({ color, roughness: 0.6, emissive: glow, emissiveIntensity: 0 });
-  furnFixtures.push({ kind, mat: m, item });
+  if (!itemSink) furnFixtures.push({ kind, mat: m, item });
   return m;
 }
 const hemi = scene.children.find(o => o.isHemisphereLight);
@@ -597,7 +677,9 @@ function buildSunProxies() {
 /* ---------------- walls (rebuilt from the `walls` list) ---------------- */
 const wallGroup = new THREE.Group(); scene.add(wallGroup);
 let pickables = [];
+window.__pick = () => pickables;
 const edit = { editing: false, selId: null, hoverId: null };
+window.__edit = edit;
 let wallH = 3.2;
 const effH = () => (edit.editing ? Math.max(wallH, 0.35) : wallH);
 
@@ -645,21 +727,27 @@ function setShowDoors(on) {
 }
 
 function buildWalls() {
-  const H = effH();
   wallGroup.traverse(o => o.geometry && o.geometry.dispose());
   wallGroup.clear();
   doorGroup.traverse(o => o.geometry && o.geometry.dispose());
   doorGroup.clear(); doorSwings.length = 0;
   pickables = [];
+  buildWallsInto({ group: wallGroup, list: walls, H: effH(), ducts: ROOMS.filter(r => r.type === 'duct'), live: true });
+  buildSunProxies();
+}
+/* walls of one storey into a group. live = the floor you're on (editable, door leaves that open,
+   clickable); otherwise a still copy for the floors above / below (doors drawn closed). */
+function buildWallsInto(C) {
+  const H = C.H, wallGroup = C.group, edit = C.live ? window.__edit : { editing: false }, pickables = C.live ? window.__pick() : [];
 
-  for (const r of ROOMS) if (r.type === 'duct') {
+  for (const r of C.ducts) {
     const [x0, z0, x1, z1] = r.r, h = Math.max(H, 0.6) - 0.03;
-    box(wallGroup, x1 - x0, h, z1 - z0, (x0 + x1) / 2, h / 2, (z0 + z1) / 2, r.ductMats);
+    box(wallGroup, x1 - x0, h, z1 - z0, (x0 + x1) / 2, h / 2, (z0 + z1) / 2, r.ductMats || [wallMat, wallMat, ductTopMat(x1 - x0, z1 - z0), wallMat, wallMat, wallMat]);
   }
 
   const key = (x, z) => `${Math.round(x * 100)},${Math.round(z * 100)}`;
   const ends = new Map();
-  for (const w of walls) for (const [x, z] of [[w.x1, w.z1], [w.x2, w.z2]]) {
+  for (const w of C.list) for (const [x, z] of [[w.x1, w.z1], [w.x2, w.z2]]) {
     const k = key(x, z); if (!ends.has(k)) ends.set(k, []); ends.get(k).push(w);
   }
   // 1 = extend this end by half a thickness to close the corner, 0 = butt joint
@@ -674,7 +762,7 @@ function buildWalls() {
     return perp && Math.abs(dz) > Math.abs(dx) ? 0 : 1;               // corners: horizontal wall owns it
   };
 
-  for (const w of walls) {
+  for (const w of C.list) {
     const dx = w.x2 - w.x1, dz = w.z2 - w.z1, L = Math.hypot(dx, dz);
     if (L < 0.05) continue;
     const rotY = -Math.atan2(dz, dx), mx = (w.x1 + w.x2) / 2, mz = (w.z1 + w.z2) / 2;
@@ -717,7 +805,8 @@ function buildWalls() {
       part(DOOR_H, H, mats, false);
       const th = part(0, 0.06, solid || doorMat, false);           // threshold
       if (th) th.castShadow = false;
-      if (!edit.editing) addDoorLeaf(w, H);
+      if (!edit.editing && C.live) addDoorLeaf(w, H);
+      else if (!C.live && H > 3) { const lf = box(wallGroup, L - 0.16, Math.min(DOOR_H, H) - 0.12, 0.14, mx, 0.06 + (Math.min(DOOR_H, H) - 0.12) / 2, mz, doorLeafMat, { rotY }); lf.visible = showDoors; }
       if (edit.editing) {                                          // clickable ghost in edit mode
         const gh = part(0.06, Math.min(H, DOOR_H), solid ? selMat : doorGhost, false, T * 0.6);
         if (gh) { gh.castShadow = false; gh.renderOrder = 2; }
@@ -736,7 +825,6 @@ function buildWalls() {
       part(0, H);
     }
   }
-  buildSunProxies();
 }
 
 function blocked(x, z) {
@@ -790,7 +878,11 @@ const F = {
   counterTop: mat(0xd8d5cf, { roughness: 0.3 }),
   mirror: mat(0xcfd8dc, { metalness: 0.9, roughness: 0.08 }),
 };
-function addItem(g, name) { g.userData.item = { name, idx: items.length }; items.push(g); furn.add(g); return g; }
+let itemSink = null;                 // while drawing another storey: its furniture goes here, not into the live list
+function addItem(g, name) {
+  if (itemSink) { g.userData.item = { name, idx: itemSink.items.length }; itemSink.items.push(g); itemSink.group.add(g); return g; }
+  g.userData.item = { name, idx: items.length }; items.push(g); furn.add(g); return g;
+}
 // group built in local coordinates around (x, z)
 function grp(x, z, rot = 0, name = 'Item') { const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = rot; return addItem(g, name); }
 // group built in plan coordinates, then re-centred so it rotates about its own middle
@@ -1085,7 +1177,43 @@ function furnishVideo() {
   wc(25.4, 28.65, Math.PI / 2);
   basin(27.55, 30.3, -Math.PI / 2, 2.0);
 }
-PLANS[PLAN].furnish({ THREE, grp, item, box, cyl, mat, bed, wardrobe, glassWardrobe, plant, chair, rug, wc, basin, shower, ledge, fixtureMat, F });
+const FURNISH_KIT = { THREE, grp, item, box, cyl, mat, bed, wardrobe, glassWardrobe, plant, chair, rug, wc, basin, shower, ledge, fixtureMat, F };
+PLANS[PLAN].furnish(FURNISH_KIT);
+
+/* ---------------- the other storeys ----------------
+   Still copies of the floors above and below the one you're on: floors (with stairwells), walls, doors
+   (closed) and furniture where it was left. A storey below gets a roof wherever the one above doesn't cover it. */
+const roofMat = mat(0xa9a39b, { roughness: 0.95 });
+const storeyGroups = [];
+var showAbove = localStorage.getItem('bhk-show-above') === '1';
+function buildStorey(k) {
+  const g = new THREE.Group(); g.position.y = (k - LEVEL) * LEVEL_H; g.userData.level = k; scene.add(g);
+  const P = PLANS[planOf(k)], pieces = piecesOf(k), holes = stairsOf(k - 1).map(s => s.r);
+  pieces.forEach((p, i) => {
+    for (const rect of cutRects(p.r, holes)) floorSlab(g, p, rect, i);
+    if (p.type === 'stairs') stairMeshes(g, { r: p.r, dir: 'nsew'.includes(p.dir) && p.dir ? p.dir : 'n' });
+  });
+  const list = loadWalls(keyOf(k, 'walls')) || generateWalls(P.rooms);
+  buildWallsInto({ group: g, list, H: FULL_H, ducts: P.rooms.filter(r => r.type === 'duct'), live: false });
+  const sink = { group: g, items: [] };
+  itemSink = sink;
+  try { P.furnish(FURNISH_KIT); } catch (e) { console.warn('storey furniture', k, e); } finally { itemSink = null; }
+  try {
+    const d = JSON.parse(localStorage.getItem(keyOf(k, 'furn')) || 'null');
+    if (d && d.names?.join('|') === sink.items.map(o => o.userData.item.name).join('|'))
+      d.s.forEach(([x, z, r, del], i) => { const o = sink.items[i]; if (o) { o.position.x = x; o.position.z = z; o.rotation.y = r; o.visible = !del; } });
+  } catch {}
+  if (k < LEVEL) {                                       // roof (a terrace where the floor above doesn't reach)
+    const up = stairsOf(k).map(s => s.r);
+    for (const p of pieces) if (p.type !== 'balcony') for (const [x0, z0, x1, z1] of cutRects(p.r, up))
+      box(g, x1 - x0 + 0.4, 0.08, z1 - z0 + 0.4, (x0 + x1) / 2, FULL_H + 0.04, (z0 + z1) / 2, roofMat);
+  }
+  return g;
+}
+for (let k = 0; k < STOREYS.length; k++) if (k !== LEVEL) storeyGroups[k] = buildStorey(k);
+function updateStoreyVis() {
+  storeyGroups.forEach((g, k) => { if (g) g.visible = k < LEVEL || showAbove || (mode === 'walk' && k === LEVEL + 1); });
+}
 
 /* Cutaway: tall furniture is shortened to the cut height (solid, with a real top)
    instead of being sliced open. */
@@ -1222,9 +1350,10 @@ function focusRoom(r) {
 
 /* ---------------- modes ---------------- */
 let mode = '3d';
+updateStoreyVis();
 const walkHud = document.getElementById('walkhud');
 const WALK_FOV = 72;
-const walk = { zoom: Math.min(3, Math.max(0.5, +localStorage.getItem('bhk-walk-zoom') || 1)), yaw: 0, pitch: 0, keys: new Set(), drag: null, vel: new THREE.Vector2(), turnVel: 0, bob: 0, obstacles: [] };
+const walk = { zoom: Math.min(3, Math.max(0.5, +localStorage.getItem('bhk-walk-zoom') || 1)), yaw: 0, pitch: 0, keys: new Set(), drag: null, vel: new THREE.Vector2(), turnVel: 0, bob: 0, obstacles: [], lift: 0 };
 let editor = null, floorEd = null;
 
 function setWallH(h) {
@@ -1235,6 +1364,7 @@ function setWallH(h) {
 }
 function setMode(m) {
   const prev = mode; mode = m;
+  updateStoreyVis();
   document.querySelectorAll('#views button').forEach(b => b.classList.toggle('on', b.dataset.view === m));
   walkHud.style.display = m === 'walk' ? 'block' : 'none';
   if (m === 'walk') {
@@ -1251,7 +1381,7 @@ function setMode(m) {
         if (spot) [ex, ez, ey] = [spot[0], spot[1], 0];
       }
       camera.position.set(ex, EYE, ez); walk.yaw = ey; }
-    walk.pitch = -0.05; walk.vel.set(0, 0); walk.turnVel = 0; walk.bob = 0; lastRoom = undefined;
+    walk.pitch = -0.05; walk.vel.set(0, 0); walk.turnVel = 0; walk.bob = 0; walk.lift = 0; lastRoom = undefined;
     applyWalkZoom();
     walkMap.style.display = 'block';
     setInterior(true);
@@ -1448,7 +1578,12 @@ function updateWalk(dt) {
   const v = Math.hypot(walk.vel.x, walk.vel.y);
   walk.bob += v * dt * 1.6;
   const amp = Math.min(1, v / 5) * (run ? 0.09 : 0.06);
-  p.y = EYE + Math.sin(walk.bob * 2) * amp;
+  // stairs: rise with the steps; at the top of a flight you arrive on the floor above (and back down)
+  let lift = 0;
+  for (const st of UP_STAIRS) { const t = stairT(st, p.x, p.z); if (t != null) { lift = t * LEVEL_H; if (t > 0.9 && LEVEL < STOREYS.length - 1 && walk.vel.length() > 0.5) goLevel(LEVEL + 1); break; } }
+  for (const st of HOLES) { const t = stairT(st, p.x, p.z); if (t != null) { lift = (t - 1) * LEVEL_H; if (t < 0.1 && walk.vel.length() > 0.5) goLevel(LEVEL - 1); break; } }
+  walk.lift += (lift - walk.lift) * (1 - Math.exp(-14 * dt));
+  p.y = EYE + walk.lift + Math.sin(walk.bob * 2) * amp;
   camera.rotation.set(walk.pitch, walk.yaw, Math.sin(walk.bob) * amp * 0.08, 'YXZ');
   // where am I?
   const r = roomAt(p.x, p.z);
@@ -1552,7 +1687,7 @@ document.getElementById('loading').remove();
 /* ---------------- furniture mover ----------------
    ⇄ Move Furniture: click a piece to select it, drag to move (snaps to 3"; hold Alt for free),
    R / Shift+R rotates 90°, Delete removes it, ⌘/Ctrl+Z undoes. Layout is saved in the browser. */
-const FURN_KEY = KEYS[PLAN].furn;
+const FURN_KEY = keyOf(LEVEL, 'furn');
 const fm = { on: false, sel: [], hover: null, drag: null, undo: [], box: null };
 const furnBtn = document.getElementById('furnBtn');
 const furnBar = document.getElementById('furnbar');
@@ -1884,10 +2019,12 @@ var dashReady = true;
 updateBar();
 
 /* ---------------- plan text ---------------- */
-if (PLANS[PLAN].title) {
+if (PLANS[PLAN].title || LEVEL) {
   const P = PLANS[PLAN], own = PLAN === 'blank' && storedFloors;
-  document.getElementById('planTitle').innerHTML = own ? 'Your Floor Plan<br>Custom Layout' : P.title;
-  document.getElementById('planSub').textContent = own ? 'Floors drawn with Edit → Floors · add walls with Edit → Walls' : P.sub;
+  document.getElementById('planTitle').innerHTML = LEVEL ? `${escH(STOREYS[LEVEL].name)}<br>${escH(own ? 'Your own floor plan' : P.name)}`
+    : own ? 'Your Floor Plan<br>Custom Layout' : P.title;
+  document.getElementById('planSub').textContent = LEVEL ? `Floor ${LEVEL + 1} of ${STOREYS.length} · use the floor switcher at the top to change floors`
+    : own ? 'Floors drawn with Edit → Floors · add walls with Edit → Walls' : P.sub;
   const inside = unionArea(ROOMS.filter(r => r.dims && r.type !== 'balcony').map(r => r.r));
   const out = unionArea(ROOMS.filter(r => r.dims && r.type === 'balcony').map(r => r.r));
   document.getElementById('areaTable').innerHTML = (P.sba ? `<tr><td>Super Built-up (video)</td><td>${P.sba}</td></tr>` : '')
@@ -1896,7 +2033,7 @@ if (PLANS[PLAN].title) {
 }
 
 /* ---------------- light switches (walk-through) ---------------- */
-const LIGHTS_KEY = `bhk-lights-${PLAN}`;
+const LIGHTS_KEY = `bhk-lights-${PLAN}${SUF(LEVEL)}`;
 var lightSt = {};
 try { lightSt = JSON.parse(localStorage.getItem(LIGHTS_KEY) || '{}') || {}; } catch {}
 const DEFAULT_ON = { ceiling: true, cove: false, lamp: true, pendant: true, mirror: true, wall: true };
@@ -2146,11 +2283,18 @@ const persist = (k, v) => {
 const settleSaves = () => (idbOk ? idb.settle() : Promise.resolve());
 let layouts = boot.L;
 function storeLayouts() { persist('layouts', layouts); touchProject(); return true; }
-let active = layouts.find(l => l.id === localStorage.getItem(ACTIVE_KEY) && l.plan === PLAN) || null;
-const workData = () => { const K = KEYS[PLAN]; return { walls: localStorage.getItem(K.walls), furn: localStorage.getItem(K.furn), names: localStorage.getItem(K.names), floors: localStorage.getItem(K.floors) }; };
+let active = layouts.find(l => l.id === localStorage.getItem(ACTIVE_KEY) && l.plan === GROUND) || null;
+// working-copy keys of the floors above the ground floor (…@1, …@2); lights and "my layout" stay with the project
+const upperKeys = () => Object.keys(localStorage).filter(k => /^bhk-.+@\d+(-mine)?$/.test(k));
+const workData = () => {
+  const K = KEYS[GROUND], st = localStorage.getItem('bhk-storeys');
+  const keys = {}; for (const k of upperKeys().sort()) if (!/^bhk-lights-|-mine$/.test(k)) keys[k] = localStorage.getItem(k);
+  return { walls: localStorage.getItem(K.walls), furn: localStorage.getItem(K.furn), names: localStorage.getItem(K.names), floors: localStorage.getItem(K.floors),
+    up: st && JSON.parse(st).length > 1 ? JSON.stringify({ storeys: st, keys }) : null };
+};
 // the last autosave may not have reached the database before the page closed: catch up now
 if (active && Object.entries(workData()).some(([k, v]) => (active[k] ?? null) !== v)) { Object.assign(active, workData(), { updated: Date.now() }); queueMicrotask(storeLayouts); }
-const workSig = () => { const d = workData(); return [d.walls, d.furn, d.names, d.floors].join('\u0001'); };
+const workSig = () => { const d = workData(); return [d.walls, d.furn, d.names, d.floors, d.up].join('\u0001'); };
 let lastSig = workSig(), lastThumb = 0, savedAt = active ? Date.now() : 0;
 const curNameEl = document.getElementById('curName'), saveStateEl = document.getElementById('saveState'), lyList = document.getElementById('lyList');
 
@@ -2182,8 +2326,8 @@ const ago = t => {
     : new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 };
 var renderLayouts = function () {
-  const dirty = !active && localStorage.getItem(DIRTY_KEY) === PLAN;
-  curNameEl.textContent = active ? active.name : `${PLAN_NAME[PLAN]} (not saved)`;
+  const dirty = !active && localStorage.getItem(DIRTY_KEY) === GROUND;
+  curNameEl.textContent = active ? active.name : `${PLAN_NAME[GROUND]} (not saved)`;
   document.querySelector('#layoutChip .lk').textContent = project ? project.name : 'Untitled project';
   saveStateEl.textContent = active ? (savedAt ? '✓ saved' : '') : dirty ? '● unsaved changes' : '';
   saveStateEl.classList.toggle('dirty', !active && dirty);
@@ -2207,7 +2351,7 @@ function flush() {                                       // write the working co
     Object.assign(active, workData(), { updated: Date.now() });
     if (Date.now() - lastThumb > 4000) { active.thumb = captureThumb() || active.thumb; lastThumb = Date.now(); }
     storeLayouts(); savedAt = Date.now();
-  } else localStorage.setItem(DIRTY_KEY, PLAN);
+  } else localStorage.setItem(DIRTY_KEY, GROUND);
   renderLayouts();
   return true;
 }
@@ -2221,7 +2365,7 @@ async function saveAsNew() {
   if (v !== 'ok') return false;
   flush();
   const now = Date.now();
-  active = { id: newId(), name: mInput.value.trim().slice(0, 60), plan: PLAN, ...workData(), thumb: captureThumb(), created: now, updated: now };
+  active = { id: newId(), name: mInput.value.trim().slice(0, 60), plan: GROUND, ...workData(), thumb: captureThumb(), created: now, updated: now };
   layouts.push(active);
   storeLayouts();
   localStorage.setItem(ACTIVE_KEY, active.id); localStorage.removeItem(DIRTY_KEY);
@@ -2232,7 +2376,7 @@ async function saveAsNew() {
 // before leaving unsaved work behind, offer to save it
 async function guardUnsaved() {
   flush();
-  if (active || localStorage.getItem(DIRTY_KEY) !== PLAN) return true;
+  if (active || localStorage.getItem(DIRTY_KEY) !== GROUND) return true;
   const v = await ask({ title: 'Save your changes first?', msg: 'What you have now is not in a saved layout yet. Opening another layout will replace it.',
     buttons: [{ label: 'Cancel', value: null }, { label: 'Discard changes', value: 'discard', cls: 'danger' }, { label: 'Save as layout…', value: 'save', cls: 'on' }] });
   if (v === 'save') return saveAsNew();
@@ -2242,6 +2386,9 @@ async function guardUnsaved() {
 function loadLayout(l) {
   const K = KEYS[l.plan];
   for (const k of ['walls', 'furn', 'names', 'floors']) { if (l[k] == null) localStorage.removeItem(K[k]); else localStorage.setItem(K[k], l[k]); }
+  for (const k of upperKeys()) if (!/^bhk-lights-|-mine$/.test(k)) localStorage.removeItem(k);
+  localStorage.removeItem('bhk-storeys'); localStorage.setItem('bhk-level', '0');
+  try { if (l.up) { const u = JSON.parse(l.up); localStorage.setItem('bhk-storeys', u.storeys); for (const [k, v] of Object.entries(u.keys || {})) localStorage.setItem(k, v); } } catch {}
   localStorage.setItem('bhk-plan', l.plan); localStorage.setItem(ACTIVE_KEY, l.id);
   localStorage.removeItem(DIRTY_KEY);
   sunSt.playing = false; saveSun();
@@ -2270,7 +2417,7 @@ lyList.addEventListener('click', async e => {
       buttons: [{ label: 'Cancel', value: null }, { label: 'Delete', value: 'del', cls: 'danger' }] });
     if (v !== 'del') return;
     layouts = layouts.filter(x => x !== l);
-    if (l === active) { active = null; localStorage.removeItem(ACTIVE_KEY); localStorage.setItem(DIRTY_KEY, PLAN); }
+    if (l === active) { active = null; localStorage.removeItem(ACTIVE_KEY); localStorage.setItem(DIRTY_KEY, GROUND); }
     storeLayouts(); renderLayouts();
   } else openLayout(l);
 });
@@ -2290,7 +2437,7 @@ function renderStarters() {
   el.innerHTML = STARTERS.map(id => {
     const P = PLANS[id], rooms = P.rooms.filter(r => r.name && r.type !== 'duct' && r.type !== 'balcony' && r.type !== 'hall').length;
     const area = P.area || Math.round(P.rooms.filter(r => r.dims && r.type !== 'balcony').reduce((a, r) => a + r.area, 0) / 10) * 10;
-    return `<button class="st${id === PLAN ? ' cur' : ''}" data-plan="${id}" title="Start a new layout from ${escH(P.name)}">${planSketch(P)}
+    return `<button class="st${id === GROUND ? ' cur' : ''}" data-plan="${id}" title="Start a new layout from ${escH(P.name)}">${planSketch(P)}
       <span class="nm">${P.icon || ''} ${escH(P.name)}</span><span class="sm">${id === 'blank' ? 'no walls · ' : rooms + ' rooms · '}~${area.toLocaleString()} sq.ft</span></button>`;
   }).join('');
 }
@@ -2321,8 +2468,8 @@ if (active && !active.thumb) setTimeout(() => { active.thumb = captureThumb(); l
    settings. The open project lives in the normal browser keys (so it is always saved as you work);
    the other projects are packed away in `bhk-projects-v1` until you open them. */
 const WORK_KEYS = () => Object.values(KEYS).flatMap(k => [k.walls, k.furn, k.names, k.floors, k.furn + '-mine']);
-const PROJECT_KEYS = () => [LAYOUTS_KEY, ACTIVE_KEY, DIRTY_KEY, 'bhk-plan', SUN_KEY, 'bhk-doors',
-  ...Object.keys(PLANS).map(p => `bhk-lights-${p}`), ...WORK_KEYS()];
+const PROJECT_KEYS = () => [LAYOUTS_KEY, ACTIVE_KEY, DIRTY_KEY, 'bhk-plan', SUN_KEY, 'bhk-doors', 'bhk-storeys', 'bhk-level', 'bhk-show-above',
+  ...Object.keys(PLANS).map(p => `bhk-lights-${p}`), ...WORK_KEYS(), ...upperKeys()];
 var projects = boot.P;
 var project = projects.find(p => p.id === localStorage.getItem(PROJ_ACTIVE)) || null;
 const pjList = document.getElementById('pjList');
@@ -2339,7 +2486,7 @@ const captureProject = () => {
   return d;
 };
 const clearProject = () => PROJECT_KEYS().forEach(k => localStorage.removeItem(k));
-const hasWork = () => layouts.length > 0 || WORK_KEYS().some(k => localStorage.getItem(k) != null) || !!localStorage.getItem(DIRTY_KEY);
+const hasWork = () => layouts.length > 0 || [...WORK_KEYS(), ...upperKeys(), 'bhk-storeys'].some(k => localStorage.getItem(k) != null) || !!localStorage.getItem(DIRTY_KEY);
 let usageTxt = '';
 const refreshUsage = () => navigator.storage?.estimate?.().then(e => { usageTxt = `${(e.usage / 1048576).toFixed(1)} MB used of ${e.quota > 1e10 ? Math.round(e.quota / 1073741824) + ' GB' : Math.round(e.quota / 1048576) + ' MB'} available`; const el = document.getElementById('pjUsage'); if (el) el.textContent = (idbOk ? '' : '⚠ limited storage mode · ') + usageTxt; });
 function renderProjects() {
@@ -2632,7 +2779,7 @@ try {
 /* ---------------- floor editor hookup ---------------- */
 const FLOOR_MATS = { wood: 'Wood', tile: 'Light tiles', kitchen: 'Kitchen tiles', bath: 'Bath slate', deck: 'Deck boards', carpet: 'Carpet' };
 function commitFloors(list) {
-  const plain = list.map(p => ({ id: p.id, name: p.name, r: p.r.map(v => Math.round(v * 1000) / 1000), floor: p.floor, ...(p.type ? { type: p.type } : {}) }));
+  const plain = list.map(p => ({ id: p.id, name: p.name, r: p.r.map(v => Math.round(v * 1000) / 1000), floor: p.floor, ...(p.type ? { type: p.type } : {}), ...(p.type === 'stairs' ? { dir: p.dir || 'n' } : {}) }));
   const def = PLAN_ROOMS.filter(r => r.type !== 'duct').map(r => ({ ...toPiece(r), name: r.defName ?? r.name }));
   if (JSON.stringify(plain) === JSON.stringify(def)) localStorage.removeItem(FLOORS_KEY);
   else localStorage.setItem(FLOORS_KEY, JSON.stringify(plain));
@@ -2656,7 +2803,10 @@ try {
     ducts: () => ROOMS.filter(r => r.type === 'duct').map(r => r.r),
     preview: list => buildFloors(list),
     restore: () => buildFloors(ROOMS),            // the real rooms again (hover tips, double-click rename)
-    previewOne: piece => { const m = floorMeshes.find(m => m.userData.room === piece); if (m) placeFloor(m); else buildFloors(floorMeshes.map(m => m.userData.room)); },
+    previewOne: (piece, all) => {
+      const m = floorMeshes.find(m => m.userData.room === piece);
+      if (m && !HOLES.length && piece.type !== 'stairs') placeFloor(m); else buildFloors(all);
+    },
     commit: commitFloors,
     unionArea,
     materials: FLOOR_MATS,
@@ -2673,3 +2823,143 @@ try {
   const b = document.getElementById('floorBtn');
   if (b) { b.disabled = true; b.title = 'Floor editor failed to load'; }
 }
+
+/* ---------------- storeys: switcher, add / rename / delete, keep your view ---------------- */
+function saveStoreys() {
+  if (STOREYS.length === 1 && STOREYS[0].name === storeyName(0)) localStorage.removeItem('bhk-storeys');
+  else localStorage.setItem('bhk-storeys', JSON.stringify(STOREYS));
+}
+// reload on floor k, keeping the camera (or your spot in the walk-through)
+function switchLevel(k, extra = {}) {
+  if (leaving || k < 0 || k >= STOREYS.length || k === LEVEL) return;
+  const v = mode === 'walk'
+    ? { mode, x: camera.position.x, z: camera.position.z, yaw: walk.yaw, pitch: walk.pitch, y: camera.position.y - EYE - (k - LEVEL) * LEVEL_H }
+    : { mode, pos: camera.position.toArray(), target: controls.target.toArray(), wallH };
+  sessionStorage.setItem('bhk-resume', JSON.stringify({ level: k, ...v, ...extra }));
+  localStorage.setItem('bhk-level', String(k));
+  if (floorEd?.isEditing() && floorEd.exit(true)) return;        // applying floor edits reloads by itself
+  if (editor?.isEditing()) editor.exit();
+  flush();
+  leaving = true;
+  document.getElementById('storeyBar')?.classList.add('busy');
+  settleSaves().then(() => location.reload());
+}
+function goLevel(k) { switchLevel(k); }
+
+// a new empty floor covers the floor below it, with outer walls all round
+function outlineBelow(k) {
+  const ps = piecesOf(k).filter(p => p.type !== 'balcony' && p.type !== 'stairs');
+  if (!ps.length) return null;
+  return ps.reduce((b, p) => [Math.min(b[0], p.r[0]), Math.min(b[1], p.r[1]), Math.max(b[2], p.r[2]), Math.max(b[3], p.r[3])], [1e9, 1e9, -1e9, -1e9]);
+}
+async function addStorey() {
+  const n = STOREYS.length;
+  const choice = await ask({
+    title: `Add the ${storeyName(n).toLowerCase()}`,
+    msg: `It goes on top of the ${STOREYS[n - 1].name.toLowerCase()}. Start it as an empty floor with outer walls the size of the floor below, or from a starter layout. `
+      + 'To walk between floors, add stairs on the floor below (Edit → Edit Floors → ＋ Add stairs).',
+    buttons: [{ label: 'Cancel', value: null }, ...['studio', 'onebhk', 'twobhk', 'loft'].map(id => ({ label: PLANS[id].name, value: id })), { label: 'Empty floor', value: 'blank', cls: 'on' }],
+  });
+  if (!choice) return;
+  STOREYS.push({ name: storeyName(n), plan: choice });
+  for (const kind of ['walls', 'furn', 'names', 'floors']) localStorage.removeItem(keyOf(n, kind));
+  const b = choice === 'blank' && outlineBelow(n - 1);
+  if (b) {
+    localStorage.setItem(keyOf(n, 'floors'), JSON.stringify([{ id: 'floor', name: 'Open floor', r: b, floor: 'wood' }]));
+    const [x0, z0, x1, z1] = b;
+    localStorage.setItem(keyOf(n, 'walls'), JSON.stringify([[x0, z0, x1, z0], [x1, z0, x1, z1], [x1, z1, x0, z1], [x0, z1, x0, z0]]
+      .map(([a, c, d, e], i) => ({ x1: a, z1: c, x2: d, z2: e, type: 'wall', id: i + 1, t: WALL_T }))));
+  }
+  saveStoreys();
+  switchLevel(n);
+}
+async function renameStorey(k) {
+  const v = await ask({ title: 'Rename floor', input: STOREYS[k].name, buttons: [{ label: 'Cancel', value: null }, { label: 'Rename', value: 'ok', cls: 'on' }] });
+  if (v !== 'ok') return;
+  STOREYS[k].name = mInput.value.trim().slice(0, 40) || storeyName(k);
+  saveStoreys(); renderStoreys();
+  if (k === LEVEL && LEVEL) document.getElementById('planTitle').innerHTML = `${escH(STOREYS[k].name)}<br>${escH(PLANS[PLAN].name)}`;
+}
+async function deleteStorey(k) {
+  if (!k) return;
+  const v = await ask({ title: `Delete the ${STOREYS[k].name.toLowerCase()}?`,
+    msg: `Its rooms, walls and furniture are removed${k < STOREYS.length - 1 ? ' and the floors above it move down one level' : ''}. You can't undo this (unless it's saved in another layout).`,
+    buttons: [{ label: 'Cancel', value: null }, { label: 'Delete floor', value: 'del', cls: 'danger' }] });
+  if (v !== 'del') return;
+  flush();                                                // the layout keeps what was there until the reload catches up
+  const kinds = j => [...['walls', 'furn', 'names', 'floors'].map(x => KEYS[planOf(j)][x]), KEYS[planOf(j)].furn + '-mine'];
+  const keysAt = j => [...['walls', 'furn', 'names', 'floors'].map(x => KEYS[planOf(j)][x] + SUF(j)), KEYS[planOf(j)].furn + SUF(j) + '-mine', `bhk-lights-${planOf(j)}${SUF(j)}`];
+  for (const key of keysAt(k)) localStorage.removeItem(key);
+  for (let j = k + 1; j < STOREYS.length; j++) {         // shift the floors above down one level
+    const bases = [...kinds(j).slice(0, 4).map(b => [b + SUF(j), b + SUF(j - 1)]), [KEYS[planOf(j)].furn + SUF(j) + '-mine', KEYS[planOf(j)].furn + SUF(j - 1) + '-mine'],
+      [`bhk-lights-${planOf(j)}${SUF(j)}`, `bhk-lights-${planOf(j)}${SUF(j - 1)}`]];
+    for (const [from, to] of bases) { const val = localStorage.getItem(from); localStorage.removeItem(from); if (val != null) localStorage.setItem(to, val); else localStorage.removeItem(to); }
+  }
+  STOREYS.splice(k, 1);
+  for (let j = 1; j < STOREYS.length; j++) if (/^(First|Second|Third|Fourth) floor$|^Floor \d+$/.test(STOREYS[j].name)) STOREYS[j].name = storeyName(j);
+  saveStoreys();
+  localStorage.setItem('bhk-level', String(LEVEL > k ? LEVEL - 1 : LEVEL === k ? k - 1 : LEVEL));
+  leaving = true;
+  settleSaves().then(() => location.reload());
+}
+
+const storeyBar = document.getElementById('storeyBar'), storeyMenu = document.getElementById('storeyMenu');
+function renderStoreys() {
+  if (!storeyBar) return;
+  document.getElementById('stName').innerHTML = `<b>${escH(STOREYS[LEVEL].name)}</b>${STOREYS.length > 1 ? `<small>${LEVEL + 1} / ${STOREYS.length}</small>` : ''}<i>▾</i>`;
+  document.getElementById('stUp').disabled = LEVEL >= STOREYS.length - 1;
+  document.getElementById('stDown').disabled = LEVEL <= 0;
+  const rows = STOREYS.map((st, k) => ({ st, k })).reverse().map(({ st, k }) => `
+    <div class="sr${k === LEVEL ? ' cur' : ''}" data-k="${k}">
+      <button class="go" data-a="go"><b>${escH(st.name)}</b><small>${k === LEVEL ? '● you are here · ' : ''}${escH(k ? PLAN_NAME[st.plan] : PLAN_NAME[GROUND])}${stairsOf(k).length ? ' · stairs up' : ''}</small></button>
+      <button data-a="ren" title="Rename">✎</button>${k ? '<button data-a="del" class="danger" title="Delete this floor">🗑</button>' : ''}
+    </div>`).join('');
+  storeyMenu.innerHTML = `<div class="sh">Floors in this layout</div>${rows}
+    <button class="add" data-a="add">＋ Add a floor above</button>
+    <label class="chk"><input type="checkbox" data-a="above" ${showAbove ? 'checked' : ''}> Show the floors above in 3D</label>
+    <div class="hint">Stairs: Edit → Edit Floors → <b>＋ Add stairs</b> on the lower floor, then walk up them in the walk-through.
+      <b>PgUp / PgDn</b> also change floors.</div>`;
+}
+if (storeyBar) {
+  renderStoreys();
+  document.getElementById('stUp').onclick = () => switchLevel(LEVEL + 1, { y: 0 });
+  document.getElementById('stDown').onclick = () => switchLevel(LEVEL - 1, { y: 0 });
+  document.getElementById('stName').onclick = e => { e.stopPropagation(); storeyMenu.classList.toggle('show'); };
+  addEventListener('pointerdown', e => { if (!storeyMenu.contains(e.target) && !storeyBar.contains(e.target)) storeyMenu.classList.remove('show'); });
+  storeyMenu.addEventListener('click', e => {
+    const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
+    const k = +e.target.closest('.sr')?.dataset.k;
+    if (a === 'go') { if (k !== LEVEL) switchLevel(k, { y: 0 }); else storeyMenu.classList.remove('show'); }
+    else if (a === 'ren') renameStorey(k);
+    else if (a === 'del') deleteStorey(k);
+    else if (a === 'add') { storeyMenu.classList.remove('show'); addStorey(); }
+  });
+  storeyMenu.addEventListener('change', e => {
+    if (e.target.dataset.a === 'above') { showAbove = e.target.checked; localStorage.setItem('bhk-show-above', showAbove ? '1' : '0'); updateStoreyVis(); }
+  });
+  addEventListener('keydown', e => {
+    if (e.target?.tagName === 'INPUT' || e.target?.tagName === 'TEXTAREA' || modalEl.classList.contains('show')) return;
+    if (e.key === 'PageUp') { e.preventDefault(); switchLevel(LEVEL + 1, { y: 0 }); }
+    else if (e.key === 'PageDown') { e.preventDefault(); switchLevel(LEVEL - 1, { y: 0 }); }
+  });
+}
+// back where you were after changing floors
+try {
+  const rs = JSON.parse(sessionStorage.getItem('bhk-resume') || 'null');
+  sessionStorage.removeItem('bhk-resume');
+  if (rs && rs.level === LEVEL) {
+    if (rs.mode === 'walk') {
+      setMode('walk');
+      walk.obstacles = walkObstacles();
+      if (canStand(rs.x, rs.z)) {
+        camera.position.set(rs.x, EYE + (rs.y || 0), rs.z);
+        walk.yaw = rs.yaw; walk.pitch = rs.pitch; walk.lift = rs.y || 0;
+      }
+    } else if (rs.pos) {
+      if (rs.mode !== mode) setMode(rs.mode);
+      if (typeof rs.wallH === 'number') setWallH(rs.wallH);
+      tween = null;
+      camera.position.fromArray(rs.pos); controls.target.fromArray(rs.target); controls.update();
+    }
+  }
+} catch (e) { console.warn('resume', e); }

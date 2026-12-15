@@ -51,7 +51,7 @@
   #walkhud .zh{color:var(--muted);font-size:11px}
   #walkhud kbd{display:inline-block;min-width:18px;text-align:center;padding:1px 5px;margin:0 1px;border-radius:4px;
     background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.2);font:inherit;font-size:11.5px}
-  #roomhud{position:fixed;top:22px;left:50%;transform:translateX(-50%);z-index:6;pointer-events:none;display:none;
+  #roomhud{position:fixed;top:66px;left:50%;transform:translateX(-50%);z-index:6;pointer-events:none;display:none;
     background:rgba(43,31,24,.82);border:1px solid rgba(255,255,255,.14);border-radius:12px;padding:8px 18px;text-align:center;
     font-size:17px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#fff;transition:opacity .4s}
   #roomhud.show{display:block}
@@ -179,6 +179,30 @@
   body:has(#editor.show) #sunchip{right:302px}
   body:has(#dash.show) #sunchip{display:none}
   /* layouts */
+  #storeyBar{position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:6;display:flex;gap:3px;padding:4px;border-radius:12px;
+    background:rgba(43,31,24,.86);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.12)}
+  #storeyBar button{padding:5px 9px;min-width:30px}
+  #storeyBar.busy{opacity:.6;pointer-events:none}
+  #stName{display:flex;align-items:baseline;gap:6px}
+  #stName b{font-weight:600;font-size:13px}
+  #stName small{font-size:10.5px;color:var(--muted)}
+  #stName i{font-style:normal;font-size:10px;color:var(--muted)}
+  @media (max-width:1000px){#storeyBar{left:auto;right:96px;transform:none}#storeyMenu{left:auto;right:16px;transform:none}}
+  #storeyMenu{position:fixed;top:60px;left:50%;transform:translateX(-50%);z-index:7;width:290px;display:none;padding:12px;border-radius:14px;
+    background:rgba(43,31,24,.94);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.12);font-size:12.5px}
+  #storeyMenu.show{display:block}
+  #storeyMenu .sh{font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin-bottom:8px;font-weight:600}
+  #storeyMenu .sr{display:flex;gap:4px;margin-bottom:5px}
+  #storeyMenu .sr .go{flex:1;display:flex;flex-direction:column;align-items:flex-start;gap:1px;text-align:left;padding:6px 9px}
+  #storeyMenu .sr.cur .go{border-color:var(--accent);background:rgba(232,130,42,.14)}
+  #storeyMenu .sr .go small{font-size:10.5px;color:var(--muted)}
+  #storeyMenu .sr > button:not(.go){padding:4px 8px}
+  #storeyMenu .add{width:100%;margin:6px 0 8px}
+  #storeyMenu .chk{display:flex;gap:7px;align-items:center;cursor:pointer;margin:2px 0 8px}
+  #storeyMenu .chk input{accent-color:var(--accent)}
+  #storeyMenu .hint{font-size:11px;line-height:1.5;color:var(--muted)}
+  #storeyMenu .hint b{color:#e8dccf}
+  #storeyMenu button.danger{background:rgba(200,60,50,.22);border-color:rgba(229,90,77,.55);color:#ffc2b8}
   #starters{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:8px}
   .st{display:flex;flex-direction:column;gap:3px;padding:7px;border-radius:10px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.06);cursor:pointer;text-align:left;font:inherit;color:inherit}
   .st:hover{border-color:var(--accent);background:rgba(232,130,42,.08)}
@@ -281,6 +305,10 @@
 <div id="loading">LOADING 3D MODEL…</div>
 <div id="app"></div>
 <div id="labels"></div>
+<div id="storeyBar" title="Floors of this layout">
+  <button id="stDown" title="Go down a floor (PgDn)">▼</button><button id="stName"></button><button id="stUp" title="Go up a floor (PgUp)">▲</button>
+</div>
+<div id="storeyMenu"></div>
 <div id="tip"></div>
 <div id="walkhud"><kbd>↑</kbd><kbd>↓</kbd> walk · <kbd>←</kbd><kbd>→</kbd> turn · <kbd>A</kbd><kbd>D</kbd> sidestep · hold <kbd>Shift</kbd> to run · drag to look · click the map to jump · <kbd>M</kbd> bigger map · <kbd>L</kbd> lights · <kbd>Esc</kbd> exit
   <span class="zoomctl">Zoom <button data-z="-" title="Zoom out (−)">−</button><input type="range" id="walkZoom" min="0.5" max="3" step="0.05" value="1"><button data-z="+" title="Zoom in (+)">+</button><span id="walkZoomVal">1.0×</span><button data-z="0" title="Reset zoom (0)">Reset</button> <span class="zh">scroll / pinch</span></span></div>

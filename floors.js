@@ -66,14 +66,15 @@ export function initFloorEditor(api) {
   panel.innerHTML = `
 <div class="t"><b>Edit floors</b><button data-act="cancel" title="Close without changes">✕</button></div>
 <h2>Tools</h2>
-<div class="seg"><button data-tool="select">Select / Move</button><button data-tool="add">＋ Add floor</button></div>
+<div class="seg"><button data-tool="select">Select / Move</button><button data-tool="add">＋ Add floor</button><button data-tool="stairs">＋ Add stairs</button></div>
 <h2 data-k="matH">Material for new floors</h2>
 <div class="mats">${Object.entries(M).map(([k, n]) => `<button class="mat" data-mat="${k}"><i style="background-image:url(${api.swatch(k)})"></i>${n}</button>`).join('')}</div>
 <h2>Selected floor</h2>
 <div class="empty" data-k="empty">Click a floor to select it, or use ＋ Add floor and drag out a rectangle.</div>
 <div data-k="insp">
   <div class="row"><span>Name</span><input type="text" data-k="name" maxlength="40" spellcheck="false" autocomplete="off"></div>
-  <div class="row"><span>Kind</span><select data-k="kind"><option value="">Indoor room</option><option value="balcony">Balcony / terrace (open sky)</option></select></div>
+  <div class="row"><span>Kind</span><select data-k="kind"><option value="">Indoor room</option><option value="balcony">Balcony / terrace (open sky)</option><option value="stairs">Staircase (up to the floor above)</option></select></div>
+  <div class="row" data-k="dirRow"><span>Goes up towards</span><select data-k="dir"><option value="n">the top of the plan ↑</option><option value="s">the bottom ↓</option><option value="e">the right →</option><option value="w">the left ←</option></select></div>
   <div class="row"><span>Width (left–right)</span><input type="text" data-k="w" spellcheck="false" autocomplete="off"></div>
   <div class="row"><span>Depth (top–bottom)</span><input type="text" data-k="d" spellcheck="false" autocomplete="off"></div>
   <div class="row"><span>Area</span><span data-k="area"></span></div>
@@ -88,6 +89,7 @@ export function initFloorEditor(api) {
 <div class="end"><button data-act="cancel">Cancel</button><button data-act="done" class="ok">Done — apply</button></div>
 <div class="hint">
   <b>＋ Add floor</b>: drag a rectangle on the ground (keeps adding until <b>Esc</b>) ·
+  <b>＋ Add stairs</b>: drag out a flight (about 3½′ × 13′) — it rises to the floor above and cuts a stairwell in it ·
   <b>Click</b> a floor to select it · <b>drag</b> it to move · drag the <b>orange handles</b> to resize ·
   edges snap to other floors and walls (hold <b>Alt</b> for free placement) · <b>arrow keys</b> nudge 6″ ·
   <b>Delete</b> removes · <b>⌘/Ctrl+Z</b> undo · right-drag pans, scroll zooms.
@@ -102,7 +104,7 @@ export function initFloorEditor(api) {
   let editing = false, pieces = [], startSig = '', selId = null, tool = 'select', drag = null, newMat = 'wood';
   const undoStack = [];
   const fresh = new Set();     // floors drawn in this session: their default name follows the material
-  const sig = () => JSON.stringify(pieces.map(p => [p.id, p.name, p.r, p.floor, p.type || '']));
+  const sig = () => JSON.stringify(pieces.map(p => [p.id, p.name, p.r, p.floor, p.type || '', p.dir || '']));
   const sel = () => pieces.find(p => p.id === selId) || null;
   const pushUndo = () => { undoStack.push(JSON.stringify({ pieces, selId })); if (undoStack.length > UNDO_MAX) undoStack.shift(); };
   const r3 = v => Math.round(v * 1000) / 1000;
@@ -209,12 +211,12 @@ export function initFloorEditor(api) {
 
   // ---------- changes ----------
   function changedAll() { api.preview(pieces); drawOutlines(); placeHandles(); refresh(); }
-  function changedOne(p) { api.previewOne(p); drawOutlines(); placeHandles(); refresh(); }
+  function changedOne(p) { api.previewOne(p, pieces); drawOutlines(); placeHandles(); refresh(); }
   function select(id) { selId = id; drawOutlines(); placeHandles(); refresh(); }
   function setTool(t) {
     tool = t;
     panel.querySelectorAll('[data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === t));
-    canvas.style.cursor = t === 'add' ? 'crosshair' : '';
+    canvas.style.cursor = t === 'add' || t === 'stairs' ? 'crosshair' : '';
     ghost.visible = false; cursorDot.visible = false;
     placeHandles(); refresh();
   }
@@ -251,14 +253,17 @@ export function initFloorEditor(api) {
     if (p) {
       const w = p.r[2] - p.r[0], d = p.r[3] - p.r[1];
       if (document.activeElement !== el.name) el.name.value = p.name;
-      el.kind.value = p.type === 'balcony' ? 'balcony' : '';
+      el.kind.value = p.type === 'balcony' || p.type === 'stairs' ? p.type : '';
+      el.dirRow.style.display = p.type === 'stairs' ? '' : 'none';
+      el.dir.value = p.dir || 'n';
       if (document.activeElement !== el.w) el.w.value = formatFtIn(w);
       if (document.activeElement !== el.d) el.d.value = formatFtIn(d);
       el.area.textContent = `${Math.round(w * d).toLocaleString()} sq.ft`;
     }
     const inside = api.unionArea(pieces.filter(x => x.type !== 'balcony').map(x => x.r));
+    const flights = pieces.filter(x => x.type === 'stairs').length;
     const out = api.unionArea(pieces.filter(x => x.type === 'balcony').map(x => x.r));
-    el.sum.textContent = `${pieces.length} floor${pieces.length === 1 ? '' : 's'} · ${Math.round(inside).toLocaleString()} sq.ft indoors${out ? ` · ${Math.round(out)} sq.ft outdoors` : ''}`;
+    el.sum.textContent = `${pieces.length} floor${pieces.length === 1 ? '' : 's'} · ${Math.round(inside).toLocaleString()} sq.ft indoors${out ? ` · ${Math.round(out)} sq.ft outdoors` : ''}${flights ? ` · ${flights} stair${flights > 1 ? 's' : ''} up` : ''}`;
     el.warn.style.display = pieces.length ? 'none' : 'block';
     el.warn.textContent = 'No floors left — add at least one before you apply.';
     panel.querySelector('[data-act="undo"]').disabled = !undoStack.length;
@@ -293,7 +298,12 @@ export function initFloorEditor(api) {
     const p = sel(); if (!p) return;
     pushUndo();
     if (el.kind.value) p.type = el.kind.value; else delete p.type;
-    refresh();
+    if (p.type === 'stairs') p.dir ||= p.r[3] - p.r[1] >= p.r[2] - p.r[0] ? 'n' : 'e'; else delete p.dir;
+    changedAll();
+  });
+  el.dir.addEventListener('change', () => {
+    const p = sel(); if (!p || p.type !== 'stairs') return;
+    pushUndo(); p.dir = el.dir.value; changedAll();
   });
 
   panel.addEventListener('click', e => {
@@ -321,7 +331,7 @@ export function initFloorEditor(api) {
   function onDown(e) {
     if (!editing || e.button !== 0) return;
     const pt = planePoint(e); if (!pt) return;
-    if (tool === 'add') {
+    if (tool === 'add' || tool === 'stairs') {
       const a = snapPt(pt, e.altKey, null);
       drag = { kind: 'add', a, b: a, pointerId: e.pointerId };
     } else {
@@ -341,7 +351,7 @@ export function initFloorEditor(api) {
     if (!editing) return;
     const pt = planePoint(e);
     if (!drag) {
-      if (tool === 'add' && pt) { const s = snapPt(pt, e.altKey, null); cursorDot.position.set(s.x, 0.12, s.z); cursorDot.visible = true; }
+      if ((tool === 'add' || tool === 'stairs') && pt) { const s = snapPt(pt, e.altKey, null); cursorDot.position.set(s.x, 0.12, s.z); cursorDot.visible = true; }
       else canvas.style.cursor = pickHandle(e) ? 'grab' : pt && pieceAt(pt) ? 'pointer' : '';
       return;
     }
@@ -383,7 +393,9 @@ export function initFloorEditor(api) {
       const r = [Math.min(a.x, b.x), Math.min(a.z, b.z), Math.max(a.x, b.x), Math.max(a.z, b.z)].map(r3);
       if (r[2] - r[0] >= MIN_SIZE && r[3] - r[1] >= MIN_SIZE) {
         pushUndo();
-        const p = { id: newId(), name: uniqueName(DEFAULT_NAME[newMat] || 'Room'), r, floor: newMat, ...(newMat === 'deck' ? { type: 'balcony' } : {}) };
+        const p = tool === 'stairs'
+          ? { id: newId(), name: uniqueName('Stairs'), r, floor: 'wood', type: 'stairs', dir: r[3] - r[1] >= r[2] - r[0] ? 'n' : 'e' }
+          : { id: newId(), name: uniqueName(DEFAULT_NAME[newMat] || 'Room'), r, floor: newMat, ...(newMat === 'deck' ? { type: 'balcony' } : {}) };
         pieces.push(p); fresh.add(p.id); selId = p.id; changedAll();
       }
     }
@@ -404,7 +416,7 @@ export function initFloorEditor(api) {
     const p = sel();
     if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); }
     else if ((e.key === 'Delete' || e.key === 'Backspace') && p) { e.preventDefault(); deleteSel(); }
-    else if (e.key === 'Escape') { if (tool === 'add') setTool('select'); else select(null); }
+    else if (e.key === 'Escape') { if (tool !== 'select') setTool('select'); else select(null); }
     else if (p && e.key.startsWith('Arrow')) {
       e.preventDefault(); e.stopPropagation();
       const step = e.shiftKey ? 2 : 0.5, dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0, dz = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
@@ -429,7 +441,7 @@ export function initFloorEditor(api) {
     for (const p of pieces) {
       const [x0, z0, x1, z1] = p.r, w = x1 - x0, d = z1 - z0;
       want.add(p.id);
-      label(p.id, p.id === selId ? 'sel' : '', `${esc(p.name || M[p.floor] || 'Floor')}<small>${formatFtIn(w)} × ${formatFtIn(d)}</small>`, (x0 + x1) / 2, (z0 + z1) / 2);
+      label(p.id, p.id === selId ? 'sel' : '', `${esc(p.name || M[p.floor] || 'Floor')}${p.type === 'stairs' ? ' ' + ({ n: '↑', s: '↓', e: '→', w: '←' })[p.dir || 'n'] : ''}<small>${formatFtIn(w)} × ${formatFtIn(d)}</small>`, (x0 + x1) / 2, (z0 + z1) / 2);
       if (p.id === selId) {
         want.add('w'); want.add('d');
         label('w', 'dim', formatFtIn(w), (x0 + x1) / 2, z0 - 0.9);
