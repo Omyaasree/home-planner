@@ -81,8 +81,8 @@ export function initFloorEditor(api) {
   <div class="row"><span>Name</span><input type="text" data-k="name" maxlength="40" spellcheck="false" autocomplete="off"></div>
   <div class="row"><span>Kind</span><select data-k="kind"><option value="">Indoor room</option><option value="balcony">Balcony / terrace (open sky)</option><option value="stairs">Staircase (up to the floor above)</option></select></div>
   <div class="row" data-k="dirRow"><span>Goes up towards</span><select data-k="dir"><option value="n">the top of the plan ↑</option><option value="s">the bottom ↓</option><option value="e">the right →</option><option value="w">the left ←</option></select></div>
-  <div class="row"><span>Width (left–right)</span><input type="text" data-k="w" spellcheck="false" autocomplete="off"></div>
-  <div class="row"><span>Depth (top–bottom)</span><input type="text" data-k="d" spellcheck="false" autocomplete="off"></div>
+  <div class="row"><span data-k="wl">Width (left–right)</span><input type="text" data-k="w" spellcheck="false" autocomplete="off"></div>
+  <div class="row"><span data-k="dl">Depth (top–bottom)</span><input type="text" data-k="d" spellcheck="false" autocomplete="off"></div>
   <div class="row"><span>Area</span><span data-k="area"></span></div>
   <div class="btns">
     <button data-act="dup">Duplicate</button><button data-act="front">Bring to front</button><button data-act="del" class="danger">Delete</button>
@@ -262,6 +262,10 @@ export function initFloorEditor(api) {
       el.kind.value = p.type === 'balcony' || p.type === 'stairs' ? p.type : '';
       el.dirRow.style.display = p.type === 'stairs' ? '' : 'none';
       el.dir.value = p.dir || 'n';
+      // stairs: say which size is the width across the flight and which is the length it climbs over
+      const across = p.type === 'stairs' && (p.dir === 'e' || p.dir === 'w') ? 'd' : 'w';
+      el.wl.textContent = p.type !== 'stairs' ? 'Width (left–right)' : across === 'w' ? 'Stair width' : 'Length (climb)';
+      el.dl.textContent = p.type !== 'stairs' ? 'Depth (top–bottom)' : across === 'd' ? 'Stair width' : 'Length (climb)';
       if (document.activeElement !== el.w) el.w.value = formatFtIn(w);
       if (document.activeElement !== el.d) el.d.value = formatFtIn(d);
       el.area.textContent = `${Math.round(w * d).toLocaleString()} sq.ft`;

@@ -413,21 +413,27 @@ function placeFloor(m) {                              // size / position a slab 
 }
 // a flight of 16 open treads on a central stringer, rising LEVEL_H towards s.dir
 const stepMat = mat(0xa98058, { roughness: 0.55 }), stringerMat = mat(0x2d2a28, { roughness: 0.5 }), stairRailMat = mat(0x2d2a28, { metalness: 0.6, roughness: 0.35 });
-function stairMeshes(group, s) {
+/* The stairs of the floor you're on never stand taller than its walls: a clipping plane cuts them at the
+   wall height you're viewing (full 9′6″, the cutaway, …), like the furniture. Floors below keep whole stairs. */
+const stairCap = new THREE.Plane(new THREE.Vector3(0, -1, 0), FULL_H);
+renderer.localClippingEnabled = true;
+const liveStairMats = [stepMat, stringerMat, stairRailMat].map(m => { const c = m.clone(); c.clippingPlanes = [stairCap]; c.clipShadows = true; return c; });
+function setStairCap(h) { stairCap.constant = (h > 0 ? Math.min(h, FULL_H) : FULL_H) + 0.02; }
+function stairMeshes(group, s, [tMat, sMat, rMat] = [stepMat, stringerMat, stairRailMat]) {
   const [x0, z0, x1, z1] = s.r, n = 16, rise = LEVEL_H / n, alongZ = s.dir === 'n' || s.dir === 's';
   const len = alongZ ? z1 - z0 : x1 - x0, wid = alongZ ? x1 - x0 : z1 - z0, tread = len / n;
   const at = t => (s.dir === 'n' ? [0, z1 - t * len] : s.dir === 's' ? [0, z0 + t * len] : s.dir === 'e' ? [x0 + t * len, 0] : [x1 - t * len, 0]);
   const g = new THREE.Group(); g.userData.stairs = true; group.add(g);
   for (let i = 0; i < n; i++) {
     const [ax, az] = at((i + 0.5) / n), y = (i + 1) * rise - 0.09;
-    if (alongZ) box(g, wid - 0.1, 0.18, tread + 0.06, (x0 + x1) / 2, y, az, stepMat);
-    else box(g, tread + 0.06, 0.18, wid - 0.1, ax, y, (z0 + z1) / 2, stepMat);
+    if (alongZ) box(g, wid - 0.1, 0.18, tread + 0.06, (x0 + x1) / 2, y, az, tMat);
+    else box(g, tread + 0.06, 0.18, wid - 0.1, ax, y, (z0 + z1) / 2, tMat);
   }
   const diag = Math.hypot(len, LEVEL_H), ang = Math.atan2(LEVEL_H, len);
-  const str = box(g, alongZ ? 0.6 : diag, 0.35, alongZ ? diag : 0.6, (x0 + x1) / 2, LEVEL_H / 2 - 0.35, (z0 + z1) / 2, stringerMat);
+  const str = box(g, alongZ ? 0.6 : diag, 0.35, alongZ ? diag : 0.6, (x0 + x1) / 2, LEVEL_H / 2 - 0.35, (z0 + z1) / 2, sMat);
   if (alongZ) str.rotation.x = s.dir === 'n' ? ang : -ang; else str.rotation.z = s.dir === 'e' ? ang : -ang;
   // a slim handrail on one side, 3 ft above the treads
-  const rail = box(g, alongZ ? 0.12 : diag, 0.12, alongZ ? diag : 0.12, alongZ ? x1 - 0.1 : (x0 + x1) / 2, LEVEL_H / 2 + 3, alongZ ? (z0 + z1) / 2 : z1 - 0.1, stairRailMat);
+  const rail = box(g, alongZ ? 0.12 : diag, 0.12, alongZ ? diag : 0.12, alongZ ? x1 - 0.1 : (x0 + x1) / 2, LEVEL_H / 2 + 3, alongZ ? (z0 + z1) / 2 : z1 - 0.1, rMat);
   if (alongZ) rail.rotation.x = str.rotation.x; else rail.rotation.z = str.rotation.z;
   return g;
 }
@@ -442,7 +448,7 @@ function buildFloors(list) {
     for (const rect of cutRects(r.r, holes)) { const m = floorSlab(floorGroup, r, holes.length ? rect : null, i); floorMeshes.push(m); mats.push(m.material[2]); }
     // hover highlight lights up every part of a piece that a stairwell split
     r.topMat = mats.length === 1 ? mats[0] : { set emissiveIntensity(v) { for (const m of mats) m.emissiveIntensity = v; }, get emissiveIntensity() { return mats[0]?.emissiveIntensity || 0; } };
-    if (r.type === 'stairs') stairMeshes(stairGroup, { r: r.r, dir: r.dir || 'n' });
+    if (r.type === 'stairs') stairMeshes(stairGroup, { r: r.r, dir: r.dir || 'n' }, liveStairMats);
   });
 }
 buildFloors(ROOMS);
@@ -1360,6 +1366,7 @@ let editor = null, floorEd = null;
 function setWallH(h) {
   wallH = h;
   applyCut(h);
+  setStairCap(h);
   buildWalls();
   document.querySelectorAll('#walls button').forEach(b => b.classList.toggle('on', +b.dataset.h === h));
 }
