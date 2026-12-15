@@ -723,7 +723,7 @@ function addDoorLeaf(w, H) {
 function setShowDoors(on) {
   showDoors = on; doorGroup.visible = on;
   localStorage.setItem('bhk-doors', on ? 'shown' : 'hidden');
-  document.querySelectorAll('#doorsSeg button').forEach(b => b.classList.toggle('on', (b.dataset.doors === 'show') === on));
+  document.getElementById('tDoors')?.classList.toggle('on', on);
 }
 
 function buildWalls() {
@@ -2106,7 +2106,7 @@ addEventListener('keydown', e => {
 });
 
 /* doors: show / hide, and swing open as you walk up to them in the walk-through */
-document.querySelectorAll('#doorsSeg button').forEach(b => b.onclick = () => setShowDoors(b.dataset.doors === 'show'));
+document.getElementById('tDoors').onclick = () => setShowDoors(!showDoors);
 setShowDoors(showDoors);
 frameCbs.push(dt => {
   if (!showDoors || !doorSwings.length) return;
@@ -2329,9 +2329,10 @@ const ago = t => {
 };
 var renderLayouts = function () {
   const dirty = !active && localStorage.getItem(DIRTY_KEY) === GROUND;
-  curNameEl.textContent = active ? active.name : `${PLAN_NAME[GROUND]} (not saved)`;
+  curNameEl.textContent = active ? active.name : PLAN_NAME[GROUND];
   document.querySelector('#layoutChip .lk').textContent = project ? project.name : 'Untitled project';
-  saveStateEl.textContent = active ? (savedAt ? '✓ saved' : '') : dirty ? '● unsaved changes' : '';
+  saveStateEl.textContent = active ? (savedAt ? 'Saved' : '') : dirty ? 'Unsaved' : '';
+  saveStateEl.title = active ? 'Every change saves itself into this layout' : dirty ? 'Not in a saved layout yet: use Layouts → Save a copy' : '';
   saveStateEl.classList.toggle('dirty', !active && dirty);
   const list = [...layouts].sort((a, b) => b.updated - a.updated);
   lyList.innerHTML = list.length ? list.map(l => `
@@ -2342,7 +2343,7 @@ var renderLayouts = function () {
         <span class="sm">saved ${ago(l.updated)}</span>
         <span class="acts"><button data-a="rename">Rename</button><button data-a="dup" title="Make a copy">Copy</button><button data-a="del" class="danger">Delete</button></span>
       </div>
-    </div>`).join('') : '<div class="lyempty">No saved layouts yet. Save what you have now to start one.</div>';
+    </div>`).join('') : '<div class="lyempty">No saved layouts yet.<br>Use <b>Save a copy</b> to keep what you have, or <b>New layout</b> to start fresh.</div>';
 };
 function flush() {                                       // write the working copy into the open layout
   if (leaving) return false;
@@ -2424,7 +2425,6 @@ lyList.addEventListener('click', async e => {
   } else openLayout(l);
 });
 document.getElementById('lySave').onclick = saveAsNew;
-document.getElementById('layoutChip').onclick = () => window.openPanelTab?.('layouts');
 /* starter gallery: a little floor-plan sketch of each ready-made plan */
 function planSketch(P) {
   const rs = P.rooms.filter(r => r.type !== 'duct');
@@ -2440,17 +2440,16 @@ function renderStarters() {
     const P = PLANS[id], rooms = P.rooms.filter(r => r.name && r.type !== 'duct' && r.type !== 'balcony' && r.type !== 'hall').length;
     const area = P.area || Math.round(P.rooms.filter(r => r.dims && r.type !== 'balcony').reduce((a, r) => a + r.area, 0) / 10) * 10;
     return `<button class="st${id === GROUND ? ' cur' : ''}" data-plan="${id}" title="Start a new layout from ${escH(P.name)}">${planSketch(P)}
-      <span class="nm">${P.icon || ''} ${escH(P.name)}</span><span class="sm">${id === 'blank' ? 'no walls · ' : rooms + ' rooms · '}~${area.toLocaleString()} sq.ft</span></button>`;
+      <span class="nm">${escH(P.name)}</span><span class="sm">${id === 'blank' ? 'no walls · ' : rooms + ' rooms · '}~${area.toLocaleString()} sq.ft</span></button>`;
   }).join('');
 }
 renderStarters();
-document.getElementById('dStarters')?.addEventListener('click', () => {
-  window.openPanelTab?.('layouts');
-  setTimeout(() => document.getElementById('startersH')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
-});
+document.getElementById('dStarters')?.addEventListener('click', () => window.openGallery?.(true));
+document.getElementById('galleryCopy')?.addEventListener('click', () => { window.openGallery?.(false); saveAsNew(); });
 document.getElementById('starters').addEventListener('click', async e => {
   const b = e.target.closest('.st'); if (!b) return;
   const plan = b.dataset.plan;
+  window.openGallery?.(false);
   const v = await ask({ title: `New layout: ${PLAN_NAME[plan]}`, msg: plan === 'blank' ? 'An empty 800 sq ft floor with no walls or furniture. Name it:' : 'Starts with this plan\'s walls, furniture and room names; change anything afterwards. Name it:', input: PLAN_NAME[plan],
     buttons: [{ label: 'Cancel', value: null }, { label: 'Create', value: 'ok', cls: 'on' }] });
   if (v !== 'ok') return;
@@ -2496,7 +2495,7 @@ function renderProjects() {
   document.getElementById('projName').textContent = project ? project.name : 'Untitled project';
   document.getElementById('projState').textContent = project ? '✓ saved' : hasWork() ? '● not saved' : '';
   document.getElementById('projState').classList.toggle('dirty', !project && hasWork());
-  document.getElementById('pjSave').textContent = project ? '✎ Rename' : '💾 Save project…';
+  document.getElementById('pjSave').textContent = project ? 'Rename…' : 'Save project…';
   document.getElementById('pjCount').textContent = projects.length;
   const list = [...projects].sort((a, b) => b.updated - a.updated);
   pjList.innerHTML = list.length ? list.map(p => `
@@ -2507,7 +2506,7 @@ function renderProjects() {
         <span class="sm">saved ${ago(p.updated)}</span>
         <span class="acts"><button data-a="rename">Rename</button><button data-a="dup" title="Make a copy">Copy</button><button data-a="del" class="danger">Delete</button></span>
       </div>
-    </div>`).join('') : '<div class="lyempty">No saved projects yet.</div>';
+    </div>`).join('') : '<div class="lyempty">No other projects yet.</div>';
 }
 async function nameProject(title, msg, value, ok) {
   const v = await ask({ title, msg, input: value, buttons: [{ label: 'Cancel', value: null }, { label: ok, value: 'ok', cls: 'on' }] });
@@ -2687,49 +2686,99 @@ async function pullAll() {
     if (changed) toast('Your projects are synced');
   } catch (e) { syncing = false; console.warn('cloud pull failed', e); cloudMsg = `Sync failed: ${e.message || e}`; renderCloud(); }
 }
+let authMode = 'in', draftEmail = '', noAccount = false;
+const USER_ICON = '<svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>';
+// the button at the top right: "Sign in", or your initial with a sync dot once you're signed in
+function renderAcct() {
+  const b = document.getElementById('acctBtn'); if (!b) return;
+  b.hidden = !cloudOn;
+  if (cloudUser) {
+    const e = cloudUser.email || '?';
+    b.classList.add('in');
+    b.innerHTML = `<span class="av">${escH(e[0].toUpperCase())}</span><span class="dot ${syncing ? 'busy' : cloudMsg ? 'bad' : ''}"></span>`;
+    b.title = `Signed in as ${e}${syncing ? ' · syncing…' : cloudMsg ? ' · sync problem' : ''}`;
+  } else {
+    b.classList.remove('in');
+    b.innerHTML = `${USER_ICON}<span>Sign in</span>`;
+    b.title = 'Sign in or create an account to sync your projects';
+  }
+  b.setAttribute('aria-label', b.title);
+}
 function renderCloud() {
+  renderAcct();
   if (!cloudEl) return;
   if (!cloudOn) {
-    cloudEl.innerHTML = `<div class="ch">☁ Cloud sync <span class="cs">not set up</span></div>
-      <div class="cn">Sign-in turns on once the Supabase project is connected (cloud-config.js).</div>`;
+    cloudEl.innerHTML = `<div class="ch">Cloud sync</div><div class="cn">Sign-in turns on once the Supabase project is connected (cloud-config.js).</div>`;
     return;
   }
+  const msg = cloudMsg ? `<div class="msg">${escH(cloudMsg)}${noAccount ? ' <button class="link" data-c="mode-up">Create an account</button>' : ''}</div>` : '';
   if (cloudUser) {
-    const st = syncing ? 'syncing…' : cloudMsg ? '⚠ ' + cloudMsg : lastSync ? `✓ synced ${ago(lastSync)}` : '';
-    cloudEl.innerHTML = `<div class="ch">☁ Signed in <span class="cs ${cloudMsg ? 'bad' : ''}">${escH(st)}</span></div>
-      <div class="cn"><b>${escH(cloudUser.email || '')}</b>${project ? '' : ' · save this project to sync it'}</div>
-      <div class="btns"><button data-c="sync">⟳ Sync now</button><button data-c="out">Sign out</button></div>`;
+    const e = cloudUser.email || '';
+    const st = syncing ? 'Syncing…' : cloudMsg ? '⚠ Sync problem' : lastSync ? `✓ Synced ${ago(lastSync)}` : 'Signed in';
+    cloudEl.innerHTML = `<div class="me"><span class="av">${escH((e[0] || '?').toUpperCase())}</span>
+        <div><b>${escH(e)}</b><small class="${cloudMsg ? 'bad' : ''}">${escH(st)}</small></div></div>
+      <div class="cn">${project ? `“${escH(project.name)}” and your other saved projects sync to this account.`
+        : 'This project isn’t saved yet, so it stays on this device. Save it under <b>Layouts → Save project</b> to sync it.'}</div>
+      ${msg}<div class="row2"><button data-c="sync">⟳ Sync now</button><button data-c="out">Sign out</button></div>`;
     return;
   }
-  cloudEl.innerHTML = otpEmail
-    ? `<div class="ch">☁ Check your email</div>
-       <div class="cn">We sent a sign-in link to <b>${escH(otpEmail)}</b>. Open the email and click <b>Log In</b> — it brings you back here, signed in. It can take a minute; check spam too.</div>
-       <details class="ccode"><summary>Got a code instead?</summary><div class="crow"><input id="cCode" inputmode="numeric" autocomplete="one-time-code" placeholder="code from the email" maxlength="10"><button data-c="verify" class="on">Sign in</button></div></details>
-       <div class="btns"><button data-c="back">← Use another email</button></div>${cloudMsg ? `<div class="cn bad">${escH(cloudMsg)}</div>` : ''}`
-    : `<div class="ch">☁ Sign in to sync your projects</div>
-       <div class="cn">Use the same email on any browser or computer to get all your projects there.</div>
-       <div class="crow"><input id="cEmail" type="email" autocomplete="email" placeholder="you@example.com"><button data-c="send" class="on">Email me</button></div>
-       ${cloudMsg ? `<div class="cn bad">${escH(cloudMsg)}</div>` : ''}`;
+  if (otpEmail) {
+    cloudEl.innerHTML = `<div class="ch">Check your email</div>
+      <div class="cn">We sent a link to <b>${escH(otpEmail)}</b>. Click <b>Log In</b> in that email and you'll come back here signed in. It can take a minute, so check spam too.</div>
+      <details class="ccode"><summary>Got a code instead? ›</summary>
+        <div class="row2"><input id="cCode" inputmode="numeric" autocomplete="one-time-code" placeholder="Code from the email" maxlength="10"><button data-c="verify" class="on">Verify</button></div></details>
+      ${msg}<div class="row2"><button data-c="resend">Send it again</button><button data-c="back">Use another email</button></div>`;
+    return;
+  }
+  const up = authMode === 'up';
+  cloudEl.innerHTML = `<div class="modes" role="tablist"><button role="tab" data-c="mode-in" class="${up ? '' : 'on'}">Sign in</button><button role="tab" data-c="mode-up" class="${up ? 'on' : ''}">Create account</button></div>
+    <div class="ch">${up ? 'Create your account' : 'Welcome back'}</div>
+    <div class="cn">${up ? 'Keep your projects in the cloud and open them on any computer. No password: we email you a link to confirm.'
+      : 'Get your projects on this device. No password: we email you a link to sign in.'}</div>
+    <label for="cEmail">Email</label><input id="cEmail" type="email" autocomplete="email" placeholder="you@example.com" value="${escH(draftEmail)}">
+    <button data-c="send" class="on wide">${up ? 'Create account' : 'Email me a sign-in link'}</button>
+    ${msg}
+    <div class="fine">${up ? 'Already have an account? <button class="link" data-c="mode-in">Sign in</button>'
+      : 'New here? <button class="link" data-c="mode-up">Create an account</button>'}</div>`;
 }
+async function sendLink(email) {
+  const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname, shouldCreateUser: authMode === 'up' } });
+  noAccount = !!error && authMode === 'in' && (error.code === 'otp_disabled' || /signups? not allowed/i.test(error.message || ''));
+  cloudMsg = noAccount ? 'There’s no account with that email yet.' : error ? error.message : '';
+  if (!error) otpEmail = email;
+  renderCloud();
+}
+cloudEl?.addEventListener('input', e => { if (e.target.id === 'cEmail') draftEmail = e.target.value; });
 cloudEl?.addEventListener('click', async e => {
-  const c = e.target.closest('[data-c]')?.dataset.c; if (!c || !sb) return;
+  const c = e.target.closest('[data-c]')?.dataset.c; if (!c) return;
+  if (c === 'mode-in' || c === 'mode-up') {
+    authMode = c === 'mode-up' ? 'up' : 'in'; cloudMsg = ''; noAccount = false; renderCloud();
+    setTimeout(() => document.getElementById('cEmail')?.focus(), 0);
+    return;
+  }
+  if (!sb) return;
   if (c === 'send') {
     const email = document.getElementById('cEmail').value.trim();
-    if (!/^\S+@\S+\.\S+$/.test(email)) { cloudMsg = 'Enter a valid email address'; renderCloud(); return; }
-    e.target.disabled = true;
-    const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname, shouldCreateUser: true } });
-    cloudMsg = error ? error.message : ''; if (!error) otpEmail = email; renderCloud();
+    if (!/^\S+@\S+\.\S+$/.test(email)) { cloudMsg = 'Enter a valid email address'; noAccount = false; renderCloud(); return; }
+    e.target.disabled = true; e.target.textContent = 'Sending…';
+    await sendLink(email);
+  } else if (c === 'resend') {
+    e.target.disabled = true; e.target.textContent = 'Sending…';
+    const em = otpEmail; otpEmail = ''; await sendLink(em); if (!otpEmail) otpEmail = em; renderCloud();
   } else if (c === 'verify') {
     const token = document.getElementById('cCode').value.replace(/\s/g, '');
     const { error } = await sb.auth.verifyOtp({ email: otpEmail, token, type: 'email' });
-    cloudMsg = error ? error.message : ''; renderCloud();
-  } else if (c === 'back') { otpEmail = ''; cloudMsg = ''; renderCloud(); }
+    cloudMsg = error ? error.message : ''; noAccount = false; renderCloud();
+  } else if (c === 'back') { otpEmail = ''; cloudMsg = ''; noAccount = false; renderCloud(); }
   else if (c === 'sync') { await pullAll(); }
   else if (c === 'out') { await pushAll(); await sb.auth.signOut(); toast('Signed out · your projects stay on this device'); }
 });
 cloudEl?.addEventListener('keydown', e => {
   e.stopPropagation();                                 // typing here must not walk / move furniture
-  if (e.key === 'Enter') cloudEl.querySelector('.crow button')?.click();
+  if (e.key === 'Escape') { window.showAccount?.(false); return; }
+  if (e.key !== 'Enter') return;
+  if (e.target.id === 'cEmail') cloudEl.querySelector('[data-c="send"]')?.click();
+  else if (e.target.id === 'cCode') cloudEl.querySelector('[data-c="verify"]')?.click();
 });
 renderCloud();
 if (cloudOn) {

@@ -13,7 +13,7 @@ const UNDO_MAX = 100;
 const DEFAULT_NAME = { wood: 'Room', tile: 'Room', kitchen: 'Kitchen', bath: 'Bathroom', deck: 'Balcony', carpet: 'Den' };
 
 const CSS = `
-#flEditor{position:fixed;top:16px;right:16px;width:276px;max-height:calc(100% - 32px);overflow:auto;box-sizing:border-box;
+#flEditor{position:fixed;top:var(--below,70px);right:16px;width:276px;max-height:calc(100% - var(--below,70px) - 16px);overflow:auto;box-sizing:border-box;
   background:rgba(43,31,24,.9);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
   border:1px solid rgba(255,255,255,.12);border-radius:14px;padding:16px 16px 14px;color:#f6efe7;z-index:6;display:none;font-size:13px}
 #flEditor.show{display:block}

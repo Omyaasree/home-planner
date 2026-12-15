@@ -6,34 +6,265 @@
 <title>3 BHK Grand — Interactive Home</title>
 <style>
   :root{
-    --bg:#5b4334; --panel:rgba(43,31,24,.88); --ink:#f6efe7; --muted:#c9b8a8;
-    --accent:#e8822a; --line:rgba(255,255,255,.12);
+    --bg:#5b4334; --panel:rgba(43,31,24,.9); --panel-solid:#2f231b; --ink:#f6efe7; --muted:#c9b8a8; --faint:rgba(246,239,231,.55);
+    --accent:#e8822a; --accent-soft:rgba(232,130,42,.16); --line:rgba(255,255,255,.12); --well:rgba(0,0,0,.22);
+    --r:14px; --top:14px; --barH:44px; --below:calc(var(--top) + var(--barH) + 12px);
+    --shadow:0 10px 30px rgba(0,0,0,.28);
   }
   *{box-sizing:border-box}
   html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);font-family:"Avenir Next","Segoe UI",system-ui,sans-serif;color:var(--ink)}
   #app{position:fixed;inset:0}
   #app canvas{display:block}
-  #panel{position:fixed;top:16px;left:16px;bottom:16px;width:290px;background:var(--panel);backdrop-filter:blur(8px);
-    border:1px solid var(--line);border-radius:14px;padding:20px 18px;overflow:auto;z-index:5}
-  .brand{display:flex;gap:10px;align-items:stretch;margin-bottom:4px}
-  .brand .bar{width:6px;background:var(--accent);border-radius:2px}
-  .brand h1{margin:0;font-size:19px;letter-spacing:.06em;line-height:1.15;text-transform:uppercase}
-  .sub{color:var(--muted);font-size:12px;margin:6px 0 16px 16px}
-  #panel h2{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin:18px 0 8px;font-weight:600}
-  .areas{width:100%;border-collapse:collapse;font-size:13px}
-  .areas td{padding:6px 8px;border:1px solid var(--line)}
-  .areas td:last-child{text-align:right;font-variant-numeric:tabular-nums;color:#fff}
-  .btns{display:flex;flex-wrap:wrap;gap:6px}
+  svg.ic{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
   button{font:inherit;font-size:12.5px;color:var(--ink);background:rgba(255,255,255,.07);border:1px solid var(--line);
-    border-radius:8px;padding:7px 10px;cursor:pointer;transition:background .15s,border-color .15s}
+    border-radius:8px;padding:7px 10px;cursor:pointer;transition:background .15s,border-color .15s,color .15s}
   button:hover{background:rgba(255,255,255,.14)}
+  button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   button.on{background:var(--accent);border-color:var(--accent);color:#2b1f18;font-weight:600}
-  .rooms{list-style:none;margin:0;padding:0;font-size:13px}
-  .rooms li{display:flex;justify-content:space-between;gap:8px;padding:6px 8px;border-radius:7px;cursor:pointer}
-  .rooms li:hover,.rooms li.hl{background:rgba(232,130,42,.22)}
-  .rooms li span:last-child{color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+  button:disabled{opacity:.45;cursor:default}
+  button.danger{border-color:rgba(220,90,70,.6);color:#ffb4a6}
+  #panel button,#dash button,#topRight button,#layoutChip{transition:none}   /* repaint at once inside blurred panels */
+  .glass{background:var(--panel);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid var(--line);box-shadow:var(--shadow)}
+  kbd{background:rgba(255,255,255,.12);border-radius:4px;padding:1px 5px;font-size:11px;font-family:inherit}
   .hint{font-size:11.5px;color:var(--muted);line-height:1.5;margin-top:14px}
-  kbd{background:rgba(255,255,255,.12);border-radius:4px;padding:1px 5px;font-size:11px}
+  .hint b{color:#e8dccf;font-weight:600}
+
+  /* ================= top bar: project · floors · sun, compass, account ================= */
+  #layoutChip{position:fixed;top:var(--top);left:16px;z-index:8;height:var(--barH);max-width:min(380px,calc(50% - 150px));
+    display:flex;align-items:center;gap:10px;padding:0 12px 0 10px;border-radius:12px;text-align:left}
+  #layoutChip:hover{background:rgba(58,42,32,.94)}
+  #layoutChip .bar{width:5px;align-self:stretch;margin:9px 0;background:var(--accent);border-radius:3px;flex:none}
+  #layoutChip .tx{display:flex;flex-direction:column;min-width:0;line-height:1.25}
+  #layoutChip .lk{display:block;padding:0;font-size:10.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;letter-spacing:.02em}
+  #layoutChip b{font-size:13.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #saveState{flex:none;font-size:10.5px;color:var(--muted);white-space:nowrap;display:flex;align-items:center;gap:5px}
+  #saveState::before{content:"";width:7px;height:7px;border-radius:50%;background:#7fc28a}
+  #saveState:empty{display:none}
+  #saveState.dirty{color:#ffc58f}
+  #saveState.dirty::before{background:#ffb347}
+  #layoutChip .chev{color:var(--muted);width:14px;height:14px}
+
+  #storeyBar{position:fixed;top:var(--top);left:50%;transform:translateX(-50%);z-index:8;height:var(--barH);display:flex;align-items:center;gap:3px;padding:0 5px;border-radius:12px}
+  #storeyBar button{padding:6px 9px;min-width:32px;border:0;background:transparent}
+  #storeyBar button:hover:not(:disabled){background:rgba(255,255,255,.1)}
+  #storeyBar.busy{opacity:.6;pointer-events:none}
+  #stName{display:flex;align-items:baseline;gap:6px}
+  #stName b{font-weight:600;font-size:13px}
+  #stName small{font-size:10.5px;color:var(--muted)}
+  #stName i{font-style:normal;font-size:10px;color:var(--muted)}
+  #storeyMenu{position:fixed;top:var(--below);left:50%;transform:translateX(-50%);z-index:9;width:300px;display:none;padding:12px;border-radius:var(--r);font-size:12.5px}
+  #storeyMenu.show{display:block}
+  #storeyMenu .sh{font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin-bottom:8px;font-weight:600}
+  #storeyMenu .sr{display:flex;gap:4px;margin-bottom:5px}
+  #storeyMenu .sr .go{flex:1;display:flex;flex-direction:column;align-items:flex-start;gap:1px;text-align:left;padding:6px 9px}
+  #storeyMenu .sr.cur .go{border-color:var(--accent);background:var(--accent-soft)}
+  #storeyMenu .sr .go small{font-size:10.5px;color:var(--muted)}
+  #storeyMenu .sr > button:not(.go){padding:4px 8px}
+  #storeyMenu .add{width:100%;margin:6px 0 8px}
+  #storeyMenu .chk{display:flex;gap:7px;align-items:center;cursor:pointer;margin:2px 0 8px}
+  #storeyMenu .chk input{accent-color:var(--accent)}
+  #storeyMenu .hint{font-size:11px;margin-top:4px}
+  #storeyMenu button.danger{background:rgba(200,60,50,.22);border-color:rgba(229,90,77,.55);color:#ffc2b8}
+
+  #topRight{position:fixed;top:var(--top);right:16px;z-index:8;height:var(--barH);display:flex;align-items:center;gap:8px}
+  #sunchip{height:var(--barH);display:none;align-items:center;gap:6px;padding:0 13px;border-radius:12px;font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+  #sunchip.show{display:flex}
+  #sunchip:hover{background:rgba(58,42,32,.94)}
+  #compass{height:var(--barH);display:flex;align-items:center;gap:6px;padding:0 12px 0 5px;border-radius:12px;user-select:none}
+  #compass svg{display:block}
+  #compassDial{transition:transform .08s linear}
+  #compassTxt{font-size:11px;font-weight:600;letter-spacing:.05em;font-variant-numeric:tabular-nums;min-width:46px;color:var(--ink)}
+  #acctBtn{height:var(--barH);display:flex;align-items:center;gap:7px;padding:0 15px 0 12px;border-radius:12px;font-weight:600;font-size:13px;
+    background:var(--accent);border-color:var(--accent);color:#2b1f18;box-shadow:var(--shadow)}
+  #acctBtn:hover{background:#f0923f}
+  #acctBtn[hidden]{display:none}
+  #acctBtn.in{width:var(--barH);padding:0;justify-content:center;position:relative;background:var(--panel);border-color:var(--line);color:var(--ink)}
+  #acctBtn.in:hover{background:rgba(58,42,32,.94)}
+  #acctBtn .av{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:var(--accent);color:#2b1f18;font-weight:700;font-size:14px}
+  #acctBtn .dot{position:absolute;right:5px;bottom:5px;width:11px;height:11px;border-radius:50%;border:2px solid #2b1f18;background:#7fc28a}
+  #acctBtn .dot.busy{background:#ffb347;animation:pulse 1s infinite alternate}
+  #acctBtn .dot.bad{background:#e5484d}
+  @keyframes pulse{to{opacity:.35}}
+  #acctPop{position:fixed;top:var(--below);right:16px;z-index:9;width:320px;display:none;padding:18px;border-radius:16px;font-size:12.5px;background:rgba(43,31,24,.96)}
+  #acctPop.show{display:block}
+
+  /* account popover content (rendered by main.js) */
+  .cloud .ch{font-weight:600;font-size:16px;margin-bottom:2px}
+  .cloud .cn{font-size:12px;color:var(--muted);margin:4px 0 14px;line-height:1.5;word-break:break-word}
+  .cloud .cn b{color:var(--ink);font-weight:600}
+  .cloud .msg{font-size:12px;line-height:1.45;margin-top:10px;padding:8px 10px;border-radius:9px;background:rgba(229,72,77,.14);color:#ffc2b8}
+  .cloud .msg .link{margin-left:2px}
+  .cloud .modes{display:grid;grid-template-columns:1fr 1fr;gap:3px;padding:3px;border-radius:10px;background:var(--well);margin:0 0 14px}
+  .cloud .modes button{border:0;background:transparent;color:var(--muted);padding:7px 4px}
+  .cloud .modes button:hover{color:var(--ink)}
+  .cloud .modes button.on{background:rgba(255,255,255,.13);color:var(--ink)}
+  .cloud label{display:block;font-size:11.5px;color:var(--muted);margin-bottom:6px}
+  .cloud input{width:100%;font:inherit;font-size:14px;color:#fff;background:rgba(0,0,0,.3);border:1px solid rgba(255,255,255,.18);border-radius:9px;padding:9px 11px;outline:none}
+  .cloud input:focus{border-color:var(--accent)}
+  .cloud .wide{width:100%;margin-top:10px;padding:10px;font-size:13px}
+  .cloud .row2{display:flex;gap:6px;margin-top:10px}
+  .cloud .row2 button{flex:1}
+  .cloud .link{all:unset;cursor:pointer;color:#ffc58f;font-size:12px}
+  .cloud .link:hover{text-decoration:underline}
+  .cloud .me{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+  .cloud .me .av{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;background:var(--accent);color:#2b1f18;font-weight:700;font-size:18px;flex:none}
+  .cloud .me b{display:block;font-size:13.5px;word-break:break-all}
+  .cloud .me small{color:var(--muted);font-size:11.5px}
+  .cloud .me small.bad{color:#ffb4a6}
+  .cloud .ccode{margin-top:12px}
+  .cloud .ccode summary{cursor:pointer;font-size:12px;color:var(--muted);list-style:none}
+  .cloud .ccode summary::-webkit-details-marker{display:none}
+  .cloud .ccode summary:hover{color:var(--ink)}
+  .cloud .ccode .row2 input{flex:1.4}
+  .cloud .fine{font-size:11px;color:var(--faint);margin-top:14px;line-height:1.45}
+
+  /* ================= left: tool rail + one panel ================= */
+  #panel{position:fixed;top:var(--below);left:16px;z-index:5;display:flex;max-height:calc(100% - var(--below) - 16px);border-radius:16px;overflow:hidden}
+  #rail{display:flex;flex-direction:column;gap:4px;padding:8px 6px;flex:none}
+  #rail button{transition:none;width:56px;display:flex;flex-direction:column;align-items:center;gap:4px;padding:9px 0 7px;border:0;background:transparent;color:var(--muted);border-radius:10px;font-size:10.5px;letter-spacing:.02em}
+  #rail button svg.ic{width:20px;height:20px}
+  #rail button:hover{background:rgba(255,255,255,.08);color:var(--ink)}
+  #rail button.on{background:var(--accent);color:#2b1f18;font-weight:600}
+  #panel.collapsed #rail button.on{background:transparent;color:var(--muted);font-weight:400}
+  #panel.collapsed #rail button.on:hover{color:var(--ink);background:rgba(255,255,255,.08)}
+  #panelBody{width:300px;display:flex;flex-direction:column;min-height:0;border-left:1px solid var(--line);padding:14px}
+  #panel.collapsed #panelBody{display:none}
+  .ph{display:flex;align-items:center;justify-content:space-between;margin:0 0 12px}
+  .ph h2{margin:0;font-size:15px;font-weight:600;letter-spacing:.01em}
+  .ph button{border:0;background:transparent;padding:5px;border-radius:8px;color:var(--muted);display:grid;place-items:center}
+  .ph button:hover{background:rgba(255,255,255,.1);color:var(--ink)}
+  .pane{display:none;overflow:auto;min-height:0;margin:0 -6px;padding:0 6px 2px}
+  .pane.on{display:block}
+  .pane h3{font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin:18px 0 7px;font-weight:600;display:flex;align-items:baseline;gap:6px}
+  .pane h3:first-child{margin-top:2px}
+  .pane h3 .n{text-transform:none;letter-spacing:0;font-weight:500}
+  .btns{display:flex;flex-wrap:wrap;gap:6px}
+  .btns.seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:3px;padding:3px;border-radius:10px;background:var(--well)}
+  .btns.seg button{padding:7px 4px;border:0;background:transparent;color:var(--muted)}
+  .btns.seg button:hover{color:var(--ink);background:rgba(255,255,255,.08)}
+  .btns.seg button.on{background:var(--accent);color:#2b1f18}
+  .chips{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+  .chips button{display:flex;align-items:center;justify-content:center;gap:7px;padding:8px 4px;color:var(--muted)}
+  .chips button::before{content:"";width:8px;height:8px;border-radius:50%;border:1.5px solid currentColor;flex:none}
+  .chips button.on{background:var(--accent-soft);border-color:rgba(232,130,42,.55);color:var(--ink);font-weight:500}
+  .chips button.on::before{background:var(--accent);border-color:var(--accent)}
+  .help{margin-top:18px;border-top:1px solid var(--line);padding-top:4px}
+  .help summary{cursor:pointer;list-style:none;font-size:12px;color:var(--muted);padding:8px 0;display:flex;align-items:center;gap:7px;user-select:none}
+  .help summary::-webkit-details-marker{display:none}
+  .help summary::before{content:"";width:5px;height:5px;border-right:1.6px solid currentColor;border-bottom:1.6px solid currentColor;transform:rotate(-45deg);transition:transform .15s}
+  .help[open] summary::before{transform:rotate(45deg)}
+  .help summary:hover{color:var(--ink)}
+  .help ul{margin:0;padding:0 0 4px;list-style:none;font-size:11.5px;color:var(--muted);line-height:1.5}
+  .help li{display:flex;justify-content:space-between;gap:10px;padding:3px 0}
+  .help li span:last-child{color:#e8dccf;text-align:right}
+
+  /* build tools */
+  .tools{display:flex;flex-direction:column;gap:6px}
+  .tool{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:9px 10px;border-radius:11px;background:rgba(255,255,255,.04);border-color:transparent}
+  .tool:hover{background:rgba(255,255,255,.1)}
+  .tool .ti{width:34px;height:34px;border-radius:9px;display:grid;place-items:center;background:rgba(255,255,255,.07);color:#e8dccf;flex:none}
+  .tool b{display:block;font-size:13px;font-weight:600}
+  .tool small{display:block;font-size:11px;color:var(--muted);margin-top:1px;line-height:1.35}
+  .tool.on{background:var(--accent-soft);border-color:var(--accent);color:var(--ink);font-weight:400}
+  .tool.on .ti{background:var(--accent);color:#2b1f18}
+  .tool.on small{color:#e8dccf}
+  .sep{height:1px;background:var(--line);margin:6px 2px}
+
+  /* rooms */
+  #planTitle{margin:0 0 4px;font-size:14px;font-weight:600;line-height:1.3;letter-spacing:.04em;text-transform:uppercase}
+  .sub{color:var(--muted);font-size:12px;line-height:1.45;margin:0 0 12px}
+  .areas{width:100%;border-collapse:separate;border-spacing:0 4px;font-size:12.5px;margin-top:-4px}
+  .areas td{padding:8px 10px;background:rgba(255,255,255,.05)}
+  .areas td:first-child{border-radius:9px 0 0 9px;color:var(--muted)}
+  .areas td:last-child{border-radius:0 9px 9px 0;text-align:right;font-variant-numeric:tabular-nums;color:#fff;font-weight:600}
+  .rooms{list-style:none;margin:0;padding:0;font-size:13px}
+  .rooms li{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 8px;border-radius:8px;cursor:pointer}
+  .rooms li:hover,.rooms li.hl{background:rgba(232,130,42,.2)}
+  .rooms li span:last-child{color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap;font-size:12px}
+  .rooms li .rn{flex:1;min-width:0}
+  .rooms li .rn em{color:var(--muted);font-style:normal;font-size:11px}
+  .rooms li .ren{all:unset;cursor:pointer;opacity:0;padding:0 5px;color:var(--muted);font-size:13px}
+  .rooms li:hover .ren{opacity:1}
+  .rooms li .ren:hover{color:var(--ink)}
+  .rooms li.renamed .rn b{color:#ffd6ae}
+  .rooms li input{flex:1;min-width:0;font:inherit;font-size:13px;color:#fff;background:rgba(0,0,0,.35);border:1px solid var(--accent);border-radius:6px;padding:3px 6px;outline:none}
+  .linkbtn{all:unset;cursor:pointer;font-size:11.5px;color:var(--muted);margin-top:8px;display:inline-block}
+  .linkbtn:hover{color:var(--ink);text-decoration:underline}
+
+  /* sun */
+  #sunArc{display:block;width:100%;height:auto;cursor:pointer;touch-action:none;margin-top:2px}
+  #sunArc .ax{font-size:9.5px;fill:var(--muted);letter-spacing:.04em}
+  #sunArc.night #sunDot circle{fill:#dfe7ff}
+  #sunArc.off #sunDot{opacity:.35}
+  #sunSlider{width:100%;accent-color:#ffb347;margin:4px 0 2px}
+  #sunInfo{font-size:12.5px;text-align:center;margin:2px 0 12px;min-height:18px}
+  #sunInfo small{color:var(--muted)}
+  .sungrid{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;margin-bottom:6px}
+  .sungrid button{display:flex;flex-direction:column;align-items:center;gap:2px;padding:7px 2px;font-size:11px}
+  .sungrid button i{font-style:normal;font-size:15px}
+  .sunacts{display:grid;grid-template-columns:1fr 1fr 1fr;gap:5px}
+  .sunacts button{padding:7px 4px;font-size:11.5px}
+
+  /* layouts & projects */
+  .proj{background:var(--well);border:1px solid var(--line);border-radius:12px;padding:11px}
+  .projh{display:flex;align-items:center;gap:9px;margin-bottom:10px}
+  .projh .pi{width:32px;height:32px;border-radius:9px;background:rgba(255,255,255,.07);display:grid;place-items:center;color:#e8dccf;flex:none}
+  .projh .pt{flex:1;min-width:0;display:flex;flex-direction:column}
+  .projh .lk{display:block;padding:0;font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+  .projh b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
+  #projState{font-size:11px;color:var(--muted);white-space:nowrap}
+  #projState.dirty{color:#ffc58f}
+  .proj .btns{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  .proj .btns button{padding:7px 6px;font-size:12px}
+  .pjall{margin-top:8px}
+  .pjall>summary{cursor:pointer;list-style:none;font-size:12px;color:var(--muted);padding:4px 2px;display:flex;align-items:center;gap:7px;user-select:none}
+  .pjall>summary::-webkit-details-marker{display:none}
+  .pjall>summary::before{content:"";width:5px;height:5px;border-right:1.6px solid currentColor;border-bottom:1.6px solid currentColor;transform:rotate(-45deg);transition:transform .15s}
+  .pjall[open]>summary::before{transform:rotate(45deg)}
+  .pjall>summary:hover{color:var(--ink)}
+  .pjall #pjList{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+  .lyacts{display:grid;grid-template-columns:1.2fr 1fr;gap:6px;margin-bottom:10px}
+  .lyacts button{padding:8px 6px}
+  #lyList{display:flex;flex-direction:column;gap:6px}
+  .ly{position:relative;display:grid;grid-template-columns:72px 1fr;gap:10px;align-items:center;padding:6px;border-radius:11px;background:rgba(255,255,255,.045);border:1px solid transparent;cursor:pointer}
+  .ly:hover{background:rgba(232,130,42,.12)}
+  .ly.cur{border-color:rgba(232,130,42,.7);background:var(--accent-soft)}
+  .ly .th{width:72px;height:50px;border-radius:7px;background:#3b2c22 center/cover no-repeat;display:grid;place-items:center;color:var(--muted);font-size:16px}
+  .ly .meta{min-width:0;display:flex;flex-direction:column;gap:1px}
+  .ly .nm{font-weight:600;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-right:4px}
+  .ly .sm{font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .ly .tag{color:var(--accent);font-weight:600}
+  .ly .acts{display:flex;gap:4px;margin-top:4px}
+  .ly .acts button{font-size:10.5px;padding:2px 7px}
+  .ly .acts button.danger{color:#ffb4a6;border-color:rgba(220,90,70,.5)}
+  @media (hover:hover){
+    .ly .acts{position:absolute;right:6px;top:6px;margin:0;opacity:0;transition:opacity .12s;background:rgba(43,31,24,.95);padding:3px;border-radius:8px}
+    .ly:hover .acts,.ly:focus-within .acts{opacity:1}
+  }
+  .lyempty{color:var(--muted);font-size:12px;padding:12px;border:1px dashed var(--line);border-radius:11px;text-align:center;line-height:1.5}
+  #pjUsage{font-size:11px;margin-top:12px}
+
+  /* ================= starter gallery ================= */
+  #gallery{position:fixed;inset:0;z-index:19;display:none;place-items:center;background:rgba(20,14,10,.5);backdrop-filter:blur(3px)}
+  #gallery.show{display:grid}
+  #gallery .gbox{width:min(720px,calc(100% - 32px));max-height:calc(100% - 48px);overflow:auto;background:var(--panel-solid);border:1px solid var(--line);border-radius:18px;padding:20px 22px 22px;box-shadow:0 24px 60px rgba(0,0,0,.5)}
+  #gallery .gh{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:16px}
+  #gallery h4{margin:0;font-size:18px;font-weight:600}
+  #gallery .gh p{margin:4px 0 0;font-size:12.5px;color:var(--muted)}
+  #gallery .gh button{border:0;background:transparent;padding:6px;color:var(--muted)}
+  #gallery .gh button:hover{color:var(--ink);background:rgba(255,255,255,.1)}
+  #gallery .gsec{font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);font-weight:600;margin:18px 0 8px}
+  #starters,#galleryTop{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+  .st{display:flex;flex-direction:column;gap:3px;padding:8px;border-radius:12px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.07);cursor:pointer;text-align:left;font:inherit;color:inherit}
+  .st:hover{border-color:var(--accent);background:rgba(232,130,42,.1)}
+  .st.cur{border-color:rgba(232,130,42,.55)}
+  .st svg{width:100%;height:84px;display:block;background:#2a211b;border-radius:8px;margin-bottom:4px}
+  .st .nm{font-weight:600;font-size:12.5px;line-height:1.2}
+  .st .sm{font-size:11px;color:var(--muted)}
+  .st.copy .cv{height:84px;border-radius:8px;margin-bottom:4px;display:grid;place-items:center;background:repeating-linear-gradient(45deg,rgba(255,255,255,.04) 0 8px,transparent 8px 16px),#2a211b;color:var(--accent)}
+  .st.copy .cv svg.ic{width:28px;height:28px;background:none;margin:0}
+
+  /* ================= other floating pieces ================= */
   #labels{position:fixed;inset:0;pointer-events:none;z-index:3}
   .lbl{position:absolute;transform:translate(-50%,-50%);text-align:center;white-space:nowrap;
     font-size:11px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:#2b1f18;
@@ -41,9 +272,8 @@
   .lbl small{display:block;font-weight:500;letter-spacing:0;text-transform:none;color:#6b5546;font-size:10.5px}
   #tip{position:fixed;z-index:6;pointer-events:none;background:#2b1f18;color:#fff;font-size:12px;padding:7px 10px;border-radius:8px;
     border-left:3px solid var(--accent);display:none}
-  #walkhud{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);z-index:6;background:var(--panel);border:1px solid var(--line);
-    border-radius:10px;padding:9px 14px;font-size:12.5px;display:none}
-  #walkhud{left:18px;bottom:18px;transform:none;max-width:calc(100% - 290px);line-height:1.9}
+  #walkhud{position:fixed;left:18px;bottom:18px;z-index:6;background:var(--panel);border:1px solid var(--line);
+    border-radius:12px;padding:9px 14px;font-size:12.5px;display:none;max-width:calc(100% - 290px);line-height:1.9}
   #walkhud .zoomctl{display:inline-flex;align-items:center;gap:5px;margin-left:6px;padding-left:8px;border-left:1px solid var(--line)}
   #walkhud .zoomctl button{padding:1px 8px;font-size:12px;line-height:1.5}
   #walkhud .zoomctl input{width:90px;accent-color:#e8822a}
@@ -51,49 +281,31 @@
   #walkhud .zh{color:var(--muted);font-size:11px}
   #walkhud kbd{display:inline-block;min-width:18px;text-align:center;padding:1px 5px;margin:0 1px;border-radius:4px;
     background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.2);font:inherit;font-size:11.5px}
-  #roomhud{position:fixed;top:66px;left:50%;transform:translateX(-50%);z-index:6;pointer-events:none;display:none;
+  #roomhud{position:fixed;top:var(--below);left:50%;transform:translateX(-50%);z-index:6;pointer-events:none;display:none;
     background:rgba(43,31,24,.82);border:1px solid rgba(255,255,255,.14);border-radius:12px;padding:8px 18px;text-align:center;
     font-size:17px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#fff;transition:opacity .4s}
   #roomhud.show{display:block}
   #roomhud small{display:block;font-size:11px;font-weight:500;letter-spacing:.02em;text-transform:none;color:#d9cbbd;margin-top:2px}
   #walkmap{position:fixed;right:18px;bottom:18px;z-index:7;display:none;cursor:crosshair;
     background:rgba(30,22,17,.82);border:1px solid rgba(255,255,255,.16);border-radius:12px;box-shadow:0 6px 24px rgba(0,0,0,.35)}
-  #panel{bottom:auto;max-height:calc(100% - 32px)}
-  #panel.collapsed{bottom:auto;width:auto;padding:12px 14px;overflow:hidden}
-  #panel.collapsed #panelBody{display:none}
-  #panelToggle{all:unset;box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:14px;width:100%;cursor:pointer;border-radius:8px}
-  #panelToggle:focus-visible{outline:2px solid var(--accent);outline-offset:4px}
-  #panelToggle .brand{margin:0}
-  #panelToggle .chev{color:var(--muted);transition:transform .2s ease;flex:none}
-  #panelToggle:hover .chev{color:var(--ink)}
-  #panel:not(.collapsed) #panelToggle .chev{transform:rotate(180deg)}
-  #panel.collapsed h1{font-size:15px}
-  details{border-top:1px solid var(--line);padding:2px 0}
-  details:last-child{border-bottom:1px solid var(--line)}
-  summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:8px;padding:10px 2px;
-    font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);font-weight:600;user-select:none}
-  summary::-webkit-details-marker{display:none}
-  summary::before{content:"";width:6px;height:6px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;
-    transform:rotate(-45deg);transition:transform .15s ease;margin-right:2px}
-  details[open]>summary::before{transform:rotate(45deg)}
-  summary:hover{color:var(--ink)}
-  summary #roomTotal{text-transform:none;letter-spacing:0}
-  details>:not(summary){margin-bottom:12px}
   #furnbar{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:6;display:none;flex-wrap:wrap;align-items:center;
     justify-content:center;gap:8px 14px;max-width:calc(100% - 32px);background:var(--panel);backdrop-filter:blur(8px);
     border:1px solid var(--line);border-radius:12px;padding:10px 14px;font-size:13px}
   #furnbar .grp{display:flex;gap:6px}
-  #dash{position:fixed;top:96px;right:16px;width:300px;max-height:calc(100% - 112px);z-index:6;display:none;flex-direction:column;
-    background:rgba(43,31,24,.9);backdrop-filter:blur(8px);border:1px solid var(--line);border-radius:14px;padding:14px;font-size:13px;box-sizing:border-box}
+  #fName{font-weight:600;min-width:150px}
+  #furnbar .fhint{flex-basis:100%;text-align:center;font-size:11px;color:var(--muted)}
+  #marquee{position:fixed;z-index:6;display:none;pointer-events:none;border:1.5px dashed #e8822a;background:rgba(232,130,42,.12);border-radius:3px}
+
+  #dash{position:fixed;top:var(--below);right:16px;width:300px;max-height:calc(100% - var(--below) - 16px);z-index:6;display:none;flex-direction:column;
+    background:var(--panel);backdrop-filter:blur(10px);border:1px solid var(--line);border-radius:var(--r);padding:14px;font-size:13px;box-shadow:var(--shadow)}
   #dash.show{display:flex}
-  body:has(#dash.show) #furnbar{left:calc(50% - 161px);max-width:calc(100% - 370px)}   /* keep the toolbar clear of the dashboard */
+  body:has(#dash.show) #furnbar{left:calc(50% - 161px);max-width:calc(100% - 370px)}
   #dash.drop{outline:2px dashed var(--accent);outline-offset:-4px}
   #dash .dhead{display:flex;justify-content:space-between;align-items:center;font-size:15px}
   #dash .dhead button{padding:2px 8px}
   #dash .dsum{color:var(--muted);font-size:12px;margin:4px 0 10px}
   #dash .dbtns{display:grid;grid-template-columns:1fr 1fr;gap:6px}
   #dash .dbtns button{font-size:12px;padding:6px 6px}
-  #dash button.danger{border-color:rgba(220,90,70,.6);color:#ffb4a6}
   #dashFind{margin:10px 0 8px;background:rgba(0,0,0,.28);color:#fff;border:1px solid rgba(255,255,255,.15);border-radius:8px;padding:6px 9px;font:inherit;font-size:12.5px;outline:none}
   #dashFind:focus{border-color:var(--accent)}
   #dash .dtabs{display:flex;gap:4px;margin-bottom:8px}
@@ -114,133 +326,12 @@
   #dash .row button{font-size:11px;padding:3px 8px}
   #dash .empty{color:var(--muted);font-style:italic;font-size:12px;padding:8px 2px}
   #dash .dhint{font-size:11px;color:var(--muted);line-height:1.5;margin-top:10px}
-  #compass{position:fixed;top:14px;right:16px;z-index:6;width:66px;text-align:center;user-select:none}
-  #compass svg{display:block;filter:drop-shadow(0 2px 6px rgba(0,0,0,.35))}
-  #compassDial{transition:transform .08s linear}
-  #compassTxt{margin-top:3px;font-size:10.5px;font-weight:600;letter-spacing:.06em;color:#f6efe7;
-    background:rgba(43,31,24,.82);border-radius:6px;padding:1px 0;font-variant-numeric:tabular-nums}
-  body:has(#editor.show) #compass{right:302px}   /* stay clear of the wall-editor panel */
-  #marquee{position:fixed;z-index:6;display:none;pointer-events:none;border:1.5px dashed #e8822a;background:rgba(232,130,42,.12);border-radius:3px}
-  #fName{font-weight:600;min-width:150px}
-  #furnbar .fhint{flex-basis:100%;text-align:center;font-size:11px;color:var(--muted)}
-  #furnbar button:disabled{opacity:.4;cursor:default}
-  #furnbar button.danger{border-color:rgba(220,90,70,.6);color:#ffb4a6}
-
-  /* ---- tabbed side panel ---- */
-  #panel{width:300px;display:flex;flex-direction:column;padding:16px 14px 14px}
-  #panelBody{display:flex;flex-direction:column;min-height:0;flex:1}
-  #panel .sub{margin:6px 0 10px 16px}
-  #layoutChip{display:flex;align-items:baseline;gap:7px;width:100%;text-align:left;padding:7px 10px;margin-bottom:10px;border-radius:9px;background:rgba(0,0,0,.22)}
-  #layoutChip .lk{font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
-  #layoutChip b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
-  #saveState{font-size:11px;color:var(--muted);white-space:nowrap}
-  #saveState.dirty{color:#ffc58f}
-  .tabs{display:grid;grid-template-columns:repeat(5,1fr);gap:3px;background:rgba(0,0,0,.25);border-radius:11px;padding:3px;margin-bottom:12px}
-  .tabs button{display:flex;flex-direction:column;align-items:center;gap:1px;padding:6px 0 5px;font-size:10.5px;letter-spacing:.02em;border:0;background:none;border-radius:8px;color:var(--muted)}
-  .tabs button i{font-style:normal;font-size:15px;line-height:1.1}
-  .tabs button:hover{color:var(--ink);background:rgba(255,255,255,.08)}
-  .tabs button.on{background:var(--accent);color:#2b1f18;font-weight:600}
-  .pane{display:none;overflow:auto;min-height:0;padding:0 2px 2px}
-  .pane.on{display:block}
-  .pane h3{font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin:14px 0 7px;font-weight:600}
-  .pane h3:first-child{margin-top:2px}
-  .pane h3 #roomTotal{text-transform:none;letter-spacing:0}
-  .btns.seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr}
-  .btns.seg button{padding:7px 4px}
-  .pane .hint{margin-top:12px}
-  .tiles{display:grid;grid-template-columns:1fr 1fr;gap:7px}
-  .tile{display:flex;flex-direction:column;align-items:flex-start;gap:3px;padding:11px 10px;text-align:left;min-height:66px}
-  .tile b{font-size:12.5px}
-  .tile small{font-size:11px;color:var(--muted);line-height:1.3}
-  .tile.on small{color:#4a3424}
-  /* rooms list with rename */
-  .rooms li{align-items:center}
-  .rooms li .rn{flex:1;min-width:0}
-  .rooms li .rn em{color:var(--muted);font-style:normal;font-size:11px}
-  .rooms li .ren{all:unset;cursor:pointer;opacity:0;padding:0 5px;color:var(--muted);font-size:13px}
-  .rooms li:hover .ren{opacity:1}
-  .rooms li .ren:hover{color:var(--ink)}
-  .rooms li.renamed .rn b{color:#ffd6ae}
-  .rooms li input{flex:1;min-width:0;font:inherit;font-size:13px;color:#fff;background:rgba(0,0,0,.35);border:1px solid var(--accent);border-radius:6px;padding:3px 6px;outline:none}
-  /* sun */
-  #sunArc{display:block;width:100%;height:auto;cursor:pointer;touch-action:none;margin-top:2px}
-  #sunArc .ax{font-size:9.5px;fill:var(--muted);letter-spacing:.04em}
-  #sunArc.night #sunDot circle{fill:#dfe7ff}
-  #sunArc.off #sunDot{opacity:.35}
-  #sunSlider{width:100%;accent-color:#ffb347;margin:4px 0 2px}
-  #sunInfo{font-size:12.5px;text-align:center;margin:2px 0 10px;min-height:18px}
-  #sunInfo small{color:var(--muted)}
-  .sungrid{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;margin-bottom:8px}
-  .sungrid button{display:flex;flex-direction:column;align-items:center;gap:2px;padding:7px 2px;font-size:11px}
-  .sungrid button i{font-style:normal;font-size:15px}
-  #sunchip{position:fixed;top:104px;right:16px;z-index:6;width:66px;text-align:center;font-size:10.5px;font-weight:600;cursor:pointer;
-    background:rgba(43,31,24,.82);border:1px solid var(--line);border-radius:7px;padding:3px 0;display:none;font-variant-numeric:tabular-nums}
-  #sunchip.show{display:block}
-  body:has(#editor.show) #sunchip{right:302px}
-  body:has(#dash.show) #sunchip{display:none}
-  /* layouts */
-  #storeyBar{position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:6;display:flex;gap:3px;padding:4px;border-radius:12px;
-    background:rgba(43,31,24,.86);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.12)}
-  #storeyBar button{padding:5px 9px;min-width:30px}
-  #storeyBar.busy{opacity:.6;pointer-events:none}
-  #stName{display:flex;align-items:baseline;gap:6px}
-  #stName b{font-weight:600;font-size:13px}
-  #stName small{font-size:10.5px;color:var(--muted)}
-  #stName i{font-style:normal;font-size:10px;color:var(--muted)}
-  @media (max-width:1000px){#storeyBar{left:auto;right:96px;transform:none}#storeyMenu{left:auto;right:16px;transform:none}}
-  #storeyMenu{position:fixed;top:60px;left:50%;transform:translateX(-50%);z-index:7;width:290px;display:none;padding:12px;border-radius:14px;
-    background:rgba(43,31,24,.94);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.12);font-size:12.5px}
-  #storeyMenu.show{display:block}
-  #storeyMenu .sh{font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin-bottom:8px;font-weight:600}
-  #storeyMenu .sr{display:flex;gap:4px;margin-bottom:5px}
-  #storeyMenu .sr .go{flex:1;display:flex;flex-direction:column;align-items:flex-start;gap:1px;text-align:left;padding:6px 9px}
-  #storeyMenu .sr.cur .go{border-color:var(--accent);background:rgba(232,130,42,.14)}
-  #storeyMenu .sr .go small{font-size:10.5px;color:var(--muted)}
-  #storeyMenu .sr > button:not(.go){padding:4px 8px}
-  #storeyMenu .add{width:100%;margin:6px 0 8px}
-  #storeyMenu .chk{display:flex;gap:7px;align-items:center;cursor:pointer;margin:2px 0 8px}
-  #storeyMenu .chk input{accent-color:var(--accent)}
-  #storeyMenu .hint{font-size:11px;line-height:1.5;color:var(--muted)}
-  #storeyMenu .hint b{color:#e8dccf}
-  #storeyMenu button.danger{background:rgba(200,60,50,.22);border-color:rgba(229,90,77,.55);color:#ffc2b8}
-  #starters{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:8px}
-  .st{display:flex;flex-direction:column;gap:3px;padding:7px;border-radius:10px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.06);cursor:pointer;text-align:left;font:inherit;color:inherit}
-  .st:hover{border-color:var(--accent);background:rgba(232,130,42,.08)}
-  .st.cur{border-color:rgba(232,130,42,.55)}
-  .st svg{width:100%;height:62px;display:block;background:#2a211b;border-radius:6px}
-  .st .nm{font-weight:600;font-size:12px;line-height:1.2}
-  .st .sm{font-size:10.5px;color:var(--muted)}
-  #startersH .hn{font-weight:400;text-transform:none;letter-spacing:0;color:var(--muted);font-size:10.5px}
-  #lyList{margin-top:10px;display:flex;flex-direction:column;gap:7px}
-  .ly{display:grid;grid-template-columns:84px 1fr;gap:9px;padding:7px;border-radius:10px;background:rgba(255,255,255,.05);border:1px solid transparent;cursor:pointer}
-  .ly:hover{background:rgba(232,130,42,.14)}
-  .ly.cur{border-color:var(--accent);background:rgba(232,130,42,.12)}
-  .ly .th{width:84px;height:56px;border-radius:6px;background:#3b2c22 center/cover no-repeat;display:grid;place-items:center;color:var(--muted);font-size:18px}
-  .ly .meta{min-width:0;display:flex;flex-direction:column;gap:2px}
-  .ly .nm{font-weight:600;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .ly .sm{font-size:11px;color:var(--muted)}
-  .ly .tag{color:var(--accent);font-weight:600}
-  .ly .acts{display:flex;gap:4px;margin-top:3px}
-  .ly .acts{flex-wrap:wrap}
-  .ly .acts button{font-size:10.5px;padding:2px 6px}
-  .ly .acts button.danger{color:#ffb4a6;border-color:rgba(220,90,70,.5)}
-  .lyempty{color:var(--muted);font-size:12px;font-style:italic;padding:6px 2px}
-  /* modal */
-  #modal{position:fixed;inset:0;z-index:20;display:none;place-items:center;background:rgba(20,14,10,.45);backdrop-filter:blur(2px)}
-  #modal.show{display:grid}
-  #modal .box{width:min(360px,calc(100% - 32px));background:#2f231b;border:1px solid var(--line);border-radius:14px;padding:18px;box-shadow:0 18px 50px rgba(0,0,0,.45)}
-  #modal h4{margin:0 0 6px;font-size:15px}
-  #modal p{margin:0 0 12px;font-size:12.5px;color:var(--muted);line-height:1.5}
-  #modal input{width:100%;font:inherit;font-size:14px;color:#fff;background:rgba(0,0,0,.3);border:1px solid rgba(255,255,255,.18);border-radius:8px;padding:8px 10px;outline:none;margin-bottom:12px}
-  #modal input:focus{border-color:var(--accent)}
-  #modal .mb{display:flex;justify-content:flex-end;gap:7px;flex-wrap:wrap}
-  #modal button.danger{color:#ffb4a6;border-color:rgba(220,90,70,.6)}
 
   /* light switches — walk-through only */
-  #lightPanel{position:fixed;top:132px;right:16px;width:252px;max-height:calc(100% - 132px - 232px);z-index:7;display:none;flex-direction:column;
+  #lightPanel{position:fixed;top:var(--below);right:16px;width:252px;max-height:calc(100% - var(--below) - 232px);z-index:7;display:none;flex-direction:column;
     background:rgba(30,22,17,.86);backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.14);border-radius:12px;padding:10px;font-size:12px;box-shadow:0 6px 24px rgba(0,0,0,.35)}
   #lightPanel.show{display:flex}
-  body:has(#walkmap.big) #lightPanel{max-height:calc(100% - 132px - 20px - 440px)}
+  body:has(#walkmap.big) #lightPanel{max-height:calc(100% - var(--below) - 460px)}
   #lightPanel .lph{display:flex;align-items:center;gap:5px;font-size:13px}
   #lightPanel .lph .sp{flex:1}
   #lpCount{font-size:11px;color:var(--muted);margin-left:2px}
@@ -263,36 +354,39 @@
   .lk.on{background:rgba(255,200,110,.22);border-color:rgba(255,200,110,.55);color:#fff3dc}
   .lk.on .ic{filter:none}
 
-  /* projects */
-  .proj{background:rgba(0,0,0,.2);border:1px solid var(--line);border-radius:11px;padding:9px 9px 4px;margin-bottom:6px}
-  .projh{display:flex;align-items:baseline;gap:7px;margin-bottom:8px}
-  .projh .lk{font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
-  .projh b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
-  #projState{font-size:11px;color:var(--muted);white-space:nowrap}
-  #projState.dirty{color:#ffc58f}
-  .pjall{border:0;margin-top:4px}
-  .pjall>summary{padding:7px 2px;font-size:10.5px}
-  .pjall #pjList{display:flex;flex-direction:column;gap:6px;margin-bottom:6px}
-  #layoutChip .lk{max-width:42%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-transform:none;letter-spacing:0;font-size:11px}
-  #layoutChip .lk::after{content:" ›"}
+  /* modal */
+  #modal{position:fixed;inset:0;z-index:20;display:none;place-items:center;background:rgba(20,14,10,.45);backdrop-filter:blur(2px)}
+  #modal.show{display:grid}
+  #modal .box{width:min(380px,calc(100% - 32px));background:var(--panel-solid);border:1px solid var(--line);border-radius:16px;padding:20px;box-shadow:0 18px 50px rgba(0,0,0,.45)}
+  #modal h4{margin:0 0 6px;font-size:16px}
+  #modal p{margin:0 0 14px;font-size:12.5px;color:var(--muted);line-height:1.5}
+  #modal input{width:100%;font:inherit;font-size:14px;color:#fff;background:rgba(0,0,0,.3);border:1px solid rgba(255,255,255,.18);border-radius:9px;padding:9px 11px;outline:none;margin-bottom:14px}
+  #modal input:focus{border-color:var(--accent)}
+  #modal .mb{display:flex;justify-content:flex-end;gap:7px;flex-wrap:wrap}
 
-  /* cloud sign-in */
-  .cloud{background:linear-gradient(135deg,rgba(80,130,200,.18),rgba(80,130,200,.06));border:1px solid rgba(140,180,240,.28);border-radius:11px;padding:9px;margin-bottom:8px}
-  .cloud .ch{font-weight:600;font-size:12.5px;display:flex;gap:6px;align-items:baseline}
-  .cloud .cs{margin-left:auto;font-weight:500;font-size:11px;color:var(--muted)}
-  .cloud .cs.bad,.cloud .cn.bad{color:#ffb4a6}
-  .cloud .cn{font-size:11.5px;color:var(--muted);margin:4px 0 7px;line-height:1.45;word-break:break-word}
-  .cloud .cn b{color:var(--ink);font-weight:600}
-  .cloud .crow{display:flex;gap:5px;margin-bottom:6px}
-  .cloud input{flex:1;min-width:0;font:inherit;font-size:12.5px;color:#fff;background:rgba(0,0,0,.3);border:1px solid rgba(255,255,255,.18);border-radius:7px;padding:5px 8px;outline:none}
-  .cloud input:focus{border-color:var(--accent)}
-  .cloud .btns button{font-size:11.5px;padding:4px 9px}
-  .cloud .ccode{border:0;margin:0 0 4px}
-  .cloud .ccode>summary{padding:2px 0 6px;font-size:10.5px}
-  #toast{position:fixed;left:50%;top:18px;transform:translate(-50%,-8px);z-index:30;opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;
-    background:#2f231b;border:1px solid var(--line);border-left:3px solid #6fa8ff;border-radius:9px;padding:8px 14px;font-size:12.5px;box-shadow:0 8px 24px rgba(0,0,0,.35)}
+  #toast{position:fixed;left:50%;top:var(--below);transform:translate(-50%,-8px);z-index:30;opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;
+    background:var(--panel-solid);border:1px solid var(--line);border-left:3px solid #6fa8ff;border-radius:9px;padding:8px 14px;font-size:12.5px;box-shadow:0 8px 24px rgba(0,0,0,.35)}
   #toast.show{opacity:1;transform:translate(-50%,0)}
   #loading{position:fixed;inset:0;display:grid;place-items:center;z-index:10;background:var(--bg);font-size:14px;letter-spacing:.1em}
+
+  /* ================= smaller screens ================= */
+  @media (max-width:1100px){
+    #compassTxt{display:none}
+    #compass{padding:0 4px}
+  }
+  @media (max-width:900px){
+    :root{--below:calc(var(--top) + var(--barH) * 2 + 20px)}
+    #storeyBar{top:calc(var(--top) + var(--barH) + 8px);left:16px;transform:none}
+    #storeyMenu{left:16px;transform:none}
+    #layoutChip{max-width:calc(100% - 200px)}
+    #sunchip{display:none !important}
+  }
+  @media (max-width:560px){
+    #acctBtn span{display:none}
+    #acctBtn{padding:0 12px}
+    #panelBody{width:calc(100vw - 104px)}
+    #layoutChip #saveState{display:none}
+  }
 </style>
 <script type="importmap">
 { "imports": {
@@ -305,10 +399,35 @@
 <div id="loading">LOADING 3D MODEL…</div>
 <div id="app"></div>
 <div id="labels"></div>
-<div id="storeyBar" title="Floors of this layout">
+
+<!-- top bar: project / layout · floors · sun, compass, account -->
+<button id="layoutChip" class="glass" title="Project and layouts (5)">
+  <span class="bar"></span>
+  <span class="tx"><span class="lk">Untitled project</span><b id="curName">Working copy</b></span>
+  <span id="saveState"></span>
+  <svg class="ic chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
+</button>
+<div id="storeyBar" class="glass" title="Floors of this layout">
   <button id="stDown" title="Go down a floor (PgDn)">▼</button><button id="stName"></button><button id="stUp" title="Go up a floor (PgUp)">▲</button>
 </div>
-<div id="storeyMenu"></div>
+<div id="storeyMenu" class="glass"></div>
+<div id="topRight">
+  <button id="sunchip" class="glass" title="Sun simulator (2)"></button>
+  <div id="compass" class="glass" title="Compass — the main entrance faces west">
+    <svg viewBox="-50 -50 100 100" width="36" height="36" aria-hidden="true">
+      <circle r="46" fill="rgba(0,0,0,.25)" stroke="rgba(255,255,255,.2)" stroke-width="2.5"/>
+      <g id="compassDial">
+        <g stroke="rgba(255,255,255,.4)" stroke-width="3"><line y1="-44" y2="-37"/><line y1="44" y2="37"/><line x1="-44" x2="-37"/><line x1="44" x2="37"/></g>
+        <polygon points="0,-33 9,0 -9,0" fill="#e5484d"/><polygon points="0,33 9,0 -9,0" fill="#e9e1d6"/>
+        <circle r="4.5" fill="#2b1f18" stroke="#fff" stroke-width="1.4"/>
+      </g>
+    </svg>
+    <div id="compassTxt">N 0°</div>
+  </div>
+  <button id="acctBtn" title="Sign in or create an account to sync your projects" aria-haspopup="dialog" aria-expanded="false" hidden></button>
+</div>
+<div id="acctPop" class="glass" role="dialog" aria-label="Account"><div id="cloud" class="cloud"></div></div>
+
 <div id="tip"></div>
 <div id="walkhud"><kbd>↑</kbd><kbd>↓</kbd> walk · <kbd>←</kbd><kbd>→</kbd> turn · <kbd>A</kbd><kbd>D</kbd> sidestep · hold <kbd>Shift</kbd> to run · drag to look · click the map to jump · <kbd>M</kbd> bigger map · <kbd>L</kbd> lights · <kbd>Esc</kbd> exit
   <span class="zoomctl">Zoom <button data-z="-" title="Zoom out (−)">−</button><input type="range" id="walkZoom" min="0.5" max="3" step="0.05" value="1"><button data-z="+" title="Zoom in (+)">+</button><span id="walkZoomVal">1.0×</span><button data-z="0" title="Reset zoom (0)">Reset</button> <span class="zh">scroll / pinch</span></span></div>
@@ -321,47 +440,25 @@
   <div id="lpList"></div>
 </aside>
 
-<div id="compass" title="Compass — the main entrance faces west">
-  <svg viewBox="-50 -50 100 100" width="66" height="66" aria-hidden="true">
-    <circle r="47" fill="rgba(43,31,24,.88)" stroke="rgba(255,255,255,.18)" stroke-width="1.5"/>
-    <g id="compassDial">
-      <g stroke="rgba(255,255,255,.35)" stroke-width="1.5">
-        <line y1="-41" y2="-35"/><line y1="41" y2="35"/><line x1="-41" x2="-35"/><line x1="41" x2="35"/>
-        <line x1="-29" y1="-29" x2="-26" y2="-26"/><line x1="29" y1="-29" x2="26" y2="-26"/><line x1="-29" y1="29" x2="-26" y2="26"/><line x1="29" y1="29" x2="26" y2="26"/>
-      </g>
-      <polygon points="0,-30 7,0 -7,0" fill="#e5484d"/><polygon points="0,30 7,0 -7,0" fill="#e9e1d6"/>
-      <circle r="3.5" fill="#2b1f18" stroke="#fff" stroke-width="1"/>
-      <g font-family="system-ui,sans-serif" font-weight="700" font-size="11" text-anchor="middle" dominant-baseline="central" fill="#f6efe7">
-        <text y="-38" fill="#ff8a80">N</text><text y="38">S</text><text x="38">E</text><text x="-38">W</text>
-      </g>
-    </g>
-    <polygon points="0,-49 -5,-42 5,-42" fill="#e8822a"/>
-  </svg>
-  <div id="compassTxt">N 0°</div>
-</div>
-<div id="sunchip" title="Sun simulator"></div>
-<aside id="panel" class="collapsed">
-  <button id="panelToggle" aria-expanded="false" aria-controls="panelBody" title="Open / close menu">
-    <div class="brand"><div class="bar"></div><h1 id="planTitle">3 BHK Grand<br>Typical Unit</h1></div>
-    <svg class="chev" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
-  </button>
+<!-- left: tool rail + one panel -->
+<aside id="panel" class="glass collapsed">
+  <nav id="rail" role="tablist" aria-label="Tools" aria-orientation="vertical">
+    <button role="tab" data-tab="view" title="View (1)"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg>View</button>
+    <button role="tab" data-tab="sun" title="Sun &amp; light (2)"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4L6 18M18 6l1.4-1.4"/></svg>Sun</button>
+    <button role="tab" data-tab="edit" title="Build &amp; edit (3)"><svg class="ic" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13 7l4 4"/></svg>Build</button>
+    <button role="tab" data-tab="rooms" title="Rooms &amp; areas (4)"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="M12 4v7H3M12 15v5M16 11h5"/></svg>Rooms</button>
+    <button role="tab" data-tab="layouts" title="Projects &amp; layouts (5)"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 12.5l9 5 9-5"/><path d="M3 17l9 5 9-5"/></svg>Layouts</button>
+  </nav>
 
   <div id="panelBody">
-    <div class="sub" id="planSub">Interactive 3D walkthrough of the unit plan</div>
-    <button id="layoutChip" title="Projects and saved layouts"><span class="lk">Layout</span><b id="curName">Working copy</b><span id="saveState"></span></button>
-    <nav class="tabs" role="tablist">
-      <button role="tab" data-tab="view"><i>◎</i>View</button>
-      <button role="tab" data-tab="sun"><i>☀&#xFE0E;</i>Sun</button>
-      <button role="tab" data-tab="edit"><i>✎</i>Edit</button>
-      <button role="tab" data-tab="rooms"><i>⌂</i>Rooms</button>
-      <button role="tab" data-tab="layouts"><i>🗂&#xFE0E;</i>Projects</button>
-    </nav>
+    <div class="ph"><h2 id="paneTitle">View</h2>
+      <button id="panelClose" title="Close the panel" aria-label="Close the panel"><svg class="ic" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
 
-    <section class="pane" data-pane="view">
+    <section class="pane" data-pane="view" data-title="View">
       <h3>Camera</h3>
       <div class="btns seg" id="views">
-        <button data-view="3d" class="on">3D Orbit</button>
-        <button data-view="top">Top Plan</button>
+        <button data-view="3d" class="on">3D</button>
+        <button data-view="top">Top plan</button>
         <button data-view="walk">Walk</button>
       </div>
       <h3>Walls</h3>
@@ -370,21 +467,26 @@
         <button data-h="3.2" class="on">Cutaway</button>
         <button data-h="0">Hidden</button>
       </div>
-      <h3>Doors</h3>
-      <div class="btns seg" id="doorsSeg">
-        <button data-doors="show" class="on">Show doors</button>
-        <button data-doors="hide">Hide doors</button>
-      </div>
       <h3>Show</h3>
-      <div class="btns seg">
-        <button id="tLabels" class="on">Labels</button>
-        <button id="tFurn" class="on">Furniture</button>
+      <div class="chips">
+        <button id="tDoors" class="on" title="Show or hide the doors">Doors</button>
+        <button id="tLabels" class="on" title="Show or hide the room names">Labels</button>
+        <button id="tFurn" class="on" title="Show or hide the furniture">Furniture</button>
       </div>
-      <div class="hint">Drag to orbit · scroll to zoom · right-drag to pan · arrow keys to walk inside.
-        Hover a room for details; double-click a room to rename it.</div>
+      <details class="help"><summary>Mouse &amp; keyboard</summary>
+        <ul>
+          <li><span>Orbit</span><span>drag</span></li>
+          <li><span>Zoom</span><span>scroll</span></li>
+          <li><span>Pan</span><span>right-drag</span></li>
+          <li><span>Walk inside</span><span>arrow keys</span></li>
+          <li><span>Rename a room</span><span>double-click it</span></li>
+          <li><span>Change floor</span><span>PgUp / PgDn</span></li>
+          <li><span>Open a panel</span><span>1 – 5</span></li>
+        </ul>
+      </details>
     </section>
 
-    <section class="pane" data-pane="sun">
+    <section class="pane" data-pane="sun" data-title="Sun &amp; light">
       <svg id="sunArc" viewBox="0 0 260 118" aria-label="Sun path from east to west">
         <defs><linearGradient id="arcSky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a7fd6" stop-opacity=".35"/><stop offset="1" stop-color="#f59a5b" stop-opacity=".25"/></linearGradient></defs>
         <path d="M20 100 A110 88 0 0 1 240 100 Z" fill="url(#arcSky)"/>
@@ -398,71 +500,87 @@
       <div id="sunInfo"></div>
       <div class="sungrid" id="sunPresets">
         <button data-sun="5"><i>🌅</i>Sunrise</button>
-        <button data-sun="45"><i>◔</i>45° morning</button>
-        <button data-sun="90"><i>☀️</i>Overhead</button>
-        <button data-sun="135"><i>◕</i>135° afternoon</button>
+        <button data-sun="45"><i>◔</i>Morning</button>
+        <button data-sun="90"><i>☀️</i>Noon</button>
+        <button data-sun="135"><i>◕</i>Afternoon</button>
         <button data-sun="175"><i>🌇</i>Sunset</button>
         <button data-sun="night"><i>🌙</i>Night</button>
       </div>
-      <div class="btns seg">
-        <button id="sunPlay">▶ Play the day</button>
+      <div class="sunacts">
+        <button id="sunPlay">▶ Play day</button>
         <button id="sunRoof" title="An invisible roof and full-height walls, so sunlight only gets in through windows and doors">Roof shadows</button>
-        <button data-sun="studio">Studio light</button>
+        <button data-sun="studio" title="Even, shadow-free light">Studio</button>
       </div>
-      <div class="hint">The sun rises behind the bedrooms in the east and sets over the main entrance in the west.
-        Sky, ground and light colours follow the sun.</div>
+      <div class="hint">The sun rises behind the bedrooms in the east and sets over the main entrance in the west.</div>
     </section>
 
-    <section class="pane" data-pane="edit">
-      <div class="tiles">
-        <button id="floorBtn" class="tile"><b>▭ Edit Floors</b><small>Draw, resize, re-tile floors</small></button>
-        <button id="editBtn" class="tile"><b>✎ Edit Walls</b><small>Move, split, add doors</small></button>
-        <button id="winBtn" class="tile"><b>▢ Place Windows</b><small>Add and size windows</small></button>
-        <button id="furnBtn" class="tile"><b>⇄ Move Furniture</b><small>Select, drag, rotate</small></button>
-        <button id="dashBtn" class="tile" style="grid-column:1/-1;min-height:0"><b>▦ Furniture Dashboard</b><small>Store and re-place pieces</small></button>
+    <section class="pane" data-pane="edit" data-title="Build">
+      <div class="tools">
+        <button id="floorBtn" class="tool"><span class="ti"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 12h18M12 3v18"/></svg></span>
+          <span><b>Floors</b><small>Draw, resize and re-tile floors · add stairs</small></span></button>
+        <button id="editBtn" class="tool"><span class="ti"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="1"/><path d="M3 9.7h18M3 14.3h18M9 5v4.7M15 9.7v4.6M9 14.3V19"/></svg></span>
+          <span><b>Walls &amp; doors</b><small>Move, split, add walls and doors</small></span></button>
+        <button id="winBtn" class="tool"><span class="ti"><svg class="ic" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="1"/><path d="M12 3v18M5 12h14"/></svg></span>
+          <span><b>Windows</b><small>Place and size windows</small></span></button>
+        <div class="sep"></div>
+        <button id="furnBtn" class="tool"><span class="ti"><svg class="ic" viewBox="0 0 24 24"><path d="M5 11V8a2 2 0 012-2h10a2 2 0 012 2v3"/><path d="M3 13a2 2 0 014 0v1h10v-1a2 2 0 014 0v5H3z"/><path d="M6 18v2M18 18v2"/></svg></span>
+          <span><b>Move furniture</b><small>Select, drag and rotate pieces</small></span></button>
+        <button id="dashBtn" class="tool"><span class="ti"><svg class="ic" viewBox="0 0 24 24"><path d="M3 7l9-4 9 4v10l-9 4-9-4z"/><path d="M3 7l9 4 9-4M12 11v10"/></svg></span>
+          <span><b>Furniture storage</b><small>Store pieces and put them back</small></span></button>
       </div>
-      <div class="hint">Everything you change is saved into the layout you're working on (see the Layouts tab).</div>
+      <div class="hint">Changes save themselves into the layout you have open.</div>
     </section>
 
-    <section class="pane" data-pane="rooms">
+    <section class="pane" data-pane="rooms" data-title="Rooms">
+      <h1 id="planTitle">3 BHK Grand<br>Typical Unit</h1>
+      <div class="sub" id="planSub">Interactive 3D walkthrough of the unit plan</div>
       <table class="areas" id="areaTable">
         <tr><td>Carpet Area</td><td>~1,287 sq.ft</td></tr>
-        <tr><td>Usable Area</td><td>~1,351 sq.ft</td></tr>
-        <tr><td>Saleable Area</td><td>~1,779 sq.ft</td></tr>
       </table>
-      <h3>Rooms <span id="roomTotal"></span></h3>
+      <h3>Rooms <span class="n" id="roomTotal"></span></h3>
       <ul class="rooms" id="roomList"></ul>
-      <div class="btns"><button id="roomReset" title="Go back to the original room names">Reset names</button></div>
-      <div class="hint">Click a room to fly to it · <b>✎</b> or double-click a name to rename it. Names are saved with each layout.</div>
+      <button id="roomReset" class="linkbtn" title="Go back to the original room names">Reset room names</button>
+      <div class="hint">Click a room to fly to it. Double-click a name (or ✎) to rename it.</div>
     </section>
 
-    <section class="pane" data-pane="layouts">
-      <div id="cloud" class="cloud"></div>
+    <section class="pane" data-pane="layouts" data-title="Layouts">
       <div class="proj">
-        <div class="projh"><span class="lk">Project</span><b id="projName">Untitled project</b><span id="projState"></span></div>
-        <div class="btns seg"><button id="pjSave">💾 Save project…</button><button id="pjNew">＋ New project</button></div>
-        <details class="pjall"><summary>All projects · <span id="pjCount">0</span></summary><div id="pjList"></div></details>
+        <div class="projh"><span class="pi"><svg class="ic" viewBox="0 0 24 24"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg></span>
+          <span class="pt"><span class="lk">Project</span><b id="projName">Untitled project</b></span><span id="projState"></span></div>
+        <div class="btns"><button id="pjSave">Save project…</button><button id="pjNew">＋ New project</button></div>
+        <details class="pjall"><summary>Switch project · <span id="pjCount">0</span></summary><div id="pjList"></div></details>
       </div>
       <h3>Layouts in this project</h3>
-      <div class="btns"><button id="lySave" class="on">★ Save as new layout…</button></div>
+      <div class="lyacts"><button id="lyNew" class="on">＋ New layout</button><button id="lySave" title="Save what you see now as a new layout">Save a copy…</button></div>
       <div id="lyList"></div>
-      <h3 id="startersH">Starter layouts <span class="hn">· click to start a new layout from one</span></h3>
-      <div id="starters"></div>
       <div class="hint" id="pjUsage"></div>
-      <div class="hint">A project holds its own set of layouts. Everything saves itself as you work; click a project or layout to switch to it.</div>
     </section>
   </div>
 </aside>
+
+<!-- starter gallery -->
+<div id="gallery" role="dialog" aria-modal="true" aria-labelledby="galleryT">
+  <div class="gbox">
+    <div class="gh"><div><h4 id="galleryT">New layout</h4><p>Pick a starting point. You can change every wall, floor and piece of furniture afterwards.</p></div>
+      <button id="galleryX" title="Close (Esc)" aria-label="Close"><svg class="ic" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div id="galleryTop">
+      <button class="st copy" id="galleryCopy"><span class="cv"><svg class="ic" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 00-2-2H5a2 2 0 00-2 2v9a2 2 0 002 2h3"/></svg></span>
+        <span class="nm">Copy of what's open</span><span class="sm">Keep everything you have now</span></button>
+    </div>
+    <div class="gsec">Starter layouts</div>
+    <div id="starters"></div>
+  </div>
+</div>
 
 <div id="modal" role="dialog" aria-modal="true"><div class="box"><h4 id="mTitle"></h4><p id="mMsg"></p><input id="mInput" autocomplete="off" spellcheck="false"><div class="mb" id="mBtns"></div></div></div>
 <div id="toast" role="status"></div>
 <div id="marquee"></div>
 <aside id="dash">
-  <div class="dhead"><b>Furniture Dashboard</b><button id="dashClose" title="Hide the dashboard">✕</button></div>
+  <div class="dhead"><b>Furniture storage</b><button id="dashClose" title="Hide">✕</button></div>
   <div class="dsum" id="dashSum"></div>
   <div class="dbtns">
     <button id="dDefault" title="Every piece back in its original place">⟲ Default setup</button>
-    <button id="dStoreAll" class="danger" title="Empty the home: every piece goes to the dashboard">⇥ Move everything here</button>
+    <button id="dStoreAll" class="danger" title="Empty the home: every piece goes into storage">⇥ Store everything</button>
     <button id="dSaveMine" title="Remember the current arrangement">★ Save my layout</button>
     <button id="dLoadMine" title="Go back to your saved arrangement">↺ My layout</button>
     <button id="dStarters" style="grid-column:1/-1" title="Studio, 1 BHK + movie room, 2 BHK, 3 BHK, loft, empty floor">⌂ Starter layouts…</button>
@@ -479,7 +597,7 @@
     <button data-rot="-90" data-need-sel title="Rotate left (Shift+R)">⟲ 90°</button>
     <button data-rot="90" data-need-sel title="Rotate right (R)">⟳ 90°</button>
     <button data-rot="15" data-need-sel title="Rotate 15°">⟳ 15°</button>
-    <button id="fDel" data-need-sel class="danger" title="Move to the dashboard (Delete key)">⇥ Store</button>
+    <button id="fDel" data-need-sel class="danger" title="Move to storage (Delete key)">⇥ Store</button>
     <button id="fAll" title="Select everything (⌘/Ctrl+A)">Select all</button>
   </span>
   <span class="grp">
@@ -490,30 +608,61 @@
   <span class="fhint">Drag to move · <b>Shift-click</b> to add/remove pieces · <b>Shift-drag</b> on empty floor to box-select · selected pieces move &amp; rotate together · Alt = no snapping · R rotate · Del delete · drag empty space to orbit</span>
 </div>
 
-
 <script>
-  // collapsible panel + tabs, remembered between visits
+  // side panel (tool rail + one panel), account popover and starter gallery; remembered between visits
   (() => {
     const KEY = 'bhk-ui-v1';
     const st = JSON.parse(localStorage.getItem(KEY) || '{}');
-    const panel = document.getElementById('panel'), tog = document.getElementById('panelToggle');
+    const panel = document.getElementById('panel');
     const save = () => localStorage.setItem(KEY, JSON.stringify(st));
     const apply = () => {
       panel.classList.toggle('collapsed', !st.open);
-      tog.setAttribute('aria-expanded', !!st.open);
+      document.querySelectorAll('#rail [data-tab]').forEach(b => b.setAttribute('aria-expanded', !!st.open && b.dataset.tab === st.tab));
       dispatchEvent(new Event('resize')); // re-center the 3D view
     };
     const tab = t => {
       st.tab = t; save();
-      document.querySelectorAll('.tabs [data-tab]').forEach(b => { b.classList.toggle('on', b.dataset.tab === t); b.setAttribute('aria-selected', b.dataset.tab === t); });
+      document.querySelectorAll('#rail [data-tab]').forEach(b => { b.classList.toggle('on', b.dataset.tab === t); b.setAttribute('aria-selected', b.dataset.tab === t); });
       document.querySelectorAll('.pane').forEach(p => p.classList.toggle('on', p.dataset.pane === t));
+      document.getElementById('paneTitle').innerHTML = document.querySelector(`.pane[data-pane="${t}"]`)?.dataset.title || '';
     };
-    tog.onclick = () => { st.open = !st.open; save(); apply(); };
-    document.querySelectorAll('.tabs [data-tab]').forEach(b => b.onclick = () => tab(b.dataset.tab));
+    const open = on => { st.open = on; save(); apply(); };
+    // click a tool to open its panel; click it again (or ✕) to close
+    document.querySelectorAll('#rail [data-tab]').forEach(b => b.onclick = () => {
+      if (st.open && st.tab === b.dataset.tab) open(false); else { tab(b.dataset.tab); open(true); }
+    });
+    document.getElementById('panelClose').onclick = () => open(false);
     // used by the app: open the panel on a given tab
-    window.openPanelTab = t => { tab(t); if (!st.open || panel.classList.contains('collapsed')) { st.open = true; save(); apply(); } };
+    window.openPanelTab = t => { tab(t); if (!st.open || panel.classList.contains('collapsed')) open(true); };
     tab(st.tab || 'view');
     apply();
+    // keys 1–5 open the panels (not while typing or in a dialog)
+    addEventListener('keydown', e => {
+      if (e.metaKey || e.ctrlKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(e.target?.tagName) || document.querySelector('#modal.show,#gallery.show')) return;
+      const t = ['view', 'sun', 'edit', 'rooms', 'layouts'][+e.key - 1];
+      if (t && e.key.length === 1) { if (st.open && st.tab === t) open(false); else window.openPanelTab(t); }
+    });
+
+    // account popover
+    const ab = document.getElementById('acctBtn'), ap = document.getElementById('acctPop');
+    const showAcct = on => { ap.classList.toggle('show', on); ab.setAttribute('aria-expanded', on); if (on) setTimeout(() => ap.querySelector('input')?.focus(), 30); };
+    ab.onclick = e => { e.stopPropagation(); showAcct(!ap.classList.contains('show')); };
+    window.showAccount = showAcct;
+    addEventListener('pointerdown', e => { if (ap.classList.contains('show') && !ap.contains(e.target) && !ab.contains(e.target) && !e.target.closest?.('#modal')) showAcct(false); });
+
+    // starter gallery
+    const g = document.getElementById('gallery');
+    window.openGallery = on => g.classList.toggle('show', on !== false);
+    document.getElementById('galleryX').onclick = () => openGallery(false);
+    g.addEventListener('click', e => { if (e.target === g) openGallery(false); });
+    document.getElementById('lyNew').onclick = () => openGallery(true);
+
+    document.getElementById('layoutChip').addEventListener('click', () => window.openPanelTab('layouts'));
+    addEventListener('keydown', e => {
+      if (e.key !== 'Escape') return;
+      if (g.classList.contains('show') && !document.querySelector('#modal.show')) { e.stopImmediatePropagation(); openGallery(false); }
+      else if (ap.classList.contains('show')) { e.stopImmediatePropagation(); showAcct(false); }
+    }, true);
   })();
 </script>
 <script type="module" src="main.js"></script>

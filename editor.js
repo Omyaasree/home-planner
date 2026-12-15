@@ -45,7 +45,7 @@ export function parseFtIn(str) {
 }
 
 const CSS = `
-#editor{position:fixed;top:16px;right:16px;width:270px;max-height:calc(100% - 32px);overflow:auto;box-sizing:border-box;
+#editor{position:fixed;top:var(--below,70px);right:16px;width:270px;max-height:calc(100% - var(--below,70px) - 16px);overflow:auto;box-sizing:border-box;
   background:rgba(43,31,24,.88);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
   border:1px solid rgba(255,255,255,.12);border-radius:14px;padding:18px;color:#f6efe7;z-index:5;display:none;font-size:13px}
 #editor.show{display:block}
