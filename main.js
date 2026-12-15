@@ -94,20 +94,61 @@ for (const P of Object.values(PLANS)) for (const r of P.rooms) if (r.name && !r.
   r.dims = `≈ ${f(w)} × ${f(d)}`; r.area = w * d;
 }
 const PLAN = PLANS[localStorage.getItem('bhk-plan')] ? localStorage.getItem('bhk-plan') : 'video';
-const ROOMS = PLANS[PLAN].rooms;
-// browser storage for the working copy of each plan (a saved layout is a copy of these three)
+// browser storage for the working copy of each plan (a saved layout is a copy of these)
 const KEYS = {
   video:    { walls: 'bhk-video-walls-v2', furn: 'bhk-video-furniture-v2', names: 'bhk-video-room-names' },
   brochure: { walls: 'bhk-grand-walls-v4', furn: 'bhk-grand-furniture-v1', names: 'bhk-brochure-room-names' },
 };
 for (const id in PLANS) KEYS[id] ||= { walls: `bhk-${id}-walls`, furn: `bhk-${id}-furniture`, names: `bhk-${id}-room-names` };
+for (const id in KEYS) KEYS[id].floors ||= `bhk-${id}-floors`;
+/* Floors: the plan's rooms are the default floor pieces. Once you edit floors (Edit → Floors) the
+   pieces are stored per layout — { id, name, r:[x0,z0,x1,z1], floor, type } — and replace the plan's
+   rooms (ducts stay). The plan's own rooms still seed the default walls. */
+const PLAN_ROOMS = PLANS[PLAN].rooms;
+const FLOORS_KEY = KEYS[PLAN].floors;
+// area covered by a set of rectangles, counting overlaps once
+function unionArea(rects) {
+  const xs = [...new Set(rects.flatMap(r => [r[0], r[2]]))].sort((a, b) => a - b);
+  let a = 0;
+  for (let i = 0; i < xs.length - 1; i++) {
+    const mx = (xs[i] + xs[i + 1]) / 2;
+    const spans = rects.filter(r => r[0] <= mx && r[2] >= mx).map(r => [r[1], r[3]]).sort((p, q) => p[0] - q[0]);
+    let len = 0, cur = null;
+    for (const [z0, z1] of spans) { if (!cur || z0 > cur[1]) { if (cur) len += cur[1] - cur[0]; cur = [z0, z1]; } else cur[1] = Math.max(cur[1], z1); }
+    if (cur) len += cur[1] - cur[0];
+    a += len * (xs[i + 1] - xs[i]);
+  }
+  return a;
+}
+const toPiece = r => ({ id: r.id, name: r.name || '', r: [...r.r], floor: r.floor, ...(r.type && r.type !== 'duct' ? { type: r.type } : {}) });
+const storedFloors = (() => {
+  try {
+    const f = JSON.parse(localStorage.getItem(FLOORS_KEY) || 'null');
+    return Array.isArray(f) ? f.filter(p => Array.isArray(p?.r) && p.r.length === 4 && p.r.every(Number.isFinite) && p.r[2] > p.r[0] && p.r[3] > p.r[1]) : null;
+  } catch { return null; }
+})();
+const ROOMS = !storedFloors ? PLAN_ROOMS : [
+  ...storedFloors.map(p => {
+    const o = PLAN_ROOMS.find(r => r.id && r.id === p.id);
+    const r = { id: p.id || `f${Math.random().toString(36).slice(2, 7)}`, name: String(p.name || ''), r: p.r.map(Number), floor: p.floor || 'tile',
+      ...(p.type === 'balcony' || p.type === 'hall' ? { type: p.type } : {}), ...(o ? { note: o.note, sides: o.sides } : {}) };
+    if (o && o.dims && o.r.join() === r.r.join()) { r.dims = o.dims; r.area = o.area; }
+    else if (r.name) {
+      const w = r.r[2] - r.r[0], d = r.r[3] - r.r[1];
+      const f = v => { const i = Math.round(v * 12); return `${Math.floor(i / 12)}'${i % 12}"`; };
+      r.dims = `≈ ${f(w)} × ${f(d)}`; r.area = w * d;
+    }
+    return r;
+  }),
+  ...PLAN_ROOMS.filter(r => r.type === 'duct'),
+];
 // room names can be changed per layout: { roomId: 'New name' }
 const NAMES_KEY = KEYS[PLAN].names;
 for (const r of ROOMS) r.defName = r.name;
 try { const n = JSON.parse(localStorage.getItem(NAMES_KEY) || '{}'); for (const r of ROOMS) if (r.id && n[r.id]) r.name = n[r.id]; } catch {}
 
 const WALL_T = 0.4, DOOR_H = 7, SILL_H = 3, HEAD_H = 7, FULL_H = 9.5, RAIL_H = 3.5;
-const BBOX = ROOMS.reduce((b, r) => [Math.min(b[0], r.r[0]), Math.min(b[1], r.r[1]), Math.max(b[2], r.r[2]), Math.max(b[3], r.r[3])], [1e9, 1e9, -1e9, -1e9]);
+const BBOX = !ROOMS.some(r => r.type !== 'duct') ? [0, 0, 32, 25] : ROOMS.reduce((b, r) => [Math.min(b[0], r.r[0]), Math.min(b[1], r.r[1]), Math.max(b[2], r.r[2]), Math.max(b[3], r.r[3])], [1e9, 1e9, -1e9, -1e9]);
 const CENTER = new THREE.Vector3((BBOX[0] + BBOX[2]) / 2, 0, (BBOX[1] + BBOX[3]) / 2);
 const STORE_KEY = KEYS[PLAN].walls;
 
@@ -122,7 +163,7 @@ function generateWalls() {
       if (!cur || PRI[type] > PRI[cur]) L.cells.set(i, type);
     }
   };
-  for (const r of ROOMS) {
+  for (const r of PLAN_ROOMS) {
     if (r.type === 'duct' || r.type === 'hall') continue;
     const [x0, z0, x1, z1] = r.r;
     for (const side of ['n', 's', 'e', 'w']) {
@@ -136,7 +177,7 @@ function generateWalls() {
     }
   }
   // no walls inside duct rectangles (keeps shafts clean)
-  const inDuct = (x, z) => ROOMS.some(r => r.type === 'duct' && x > r.r[0] + 0.01 && x < r.r[2] - 0.01 && z > r.r[1] + 0.01 && z < r.r[3] - 0.01);
+  const inDuct = (x, z) => PLAN_ROOMS.some(r => r.type === 'duct' && x > r.r[0] + 0.01 && x < r.r[2] - 0.01 && z > r.r[1] + 0.01 && z < r.r[3] - 0.01);
   const segs = [];
   for (const L of lines.values()) {
     const idx = [...L.cells.keys()].sort((a, b) => a - b);
@@ -296,24 +337,37 @@ function cyl(parent, rt, rb, h, x, y, z, material, seg = 20) {
 /* ---------------- floors ---------------- */
 const floorGroup = new THREE.Group(); scene.add(floorGroup);
 const floorMeshes = [];
-for (const r of ROOMS) {
-  if (r.type === 'duct') continue;
-  const [x0, z0, x1, z1] = r.r, w = x1 - x0, d = z1 - z0;
-  const [cv, tileFt] = CANVASES[r.floor];
-  const tex = new THREE.CanvasTexture(cv);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(w / tileFt, d / tileFt);
-  tex.anisotropy = 8;
-  const top = new THREE.MeshStandardMaterial({ map: tex, roughness: ['tile', 'kitchen'].includes(r.floor) ? 0.45 : 0.8, emissive: 0xe8822a, emissiveIntensity: 0 });
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.4, d), [slabSide, slabSide, top, slabSide, slabSide, slabSide]);
-  m.position.set(x0 + w / 2, -0.2, z0 + d / 2);
-  m.receiveShadow = true;
-  m.userData.room = r;
-  r.topMat = top;
-  floorGroup.add(m);
-  floorMeshes.push(m);
+const floorTex = {};                                  // one texture per material, shared by every piece
+const slabGeo = new THREE.BoxGeometry(1, 0.4, 1);     // unit slab, scaled to each piece
+// Lay one floor slab per piece. Later pieces draw on top where they overlap (polygon offset by order).
+function buildFloors(list) {
+  for (const m of floorMeshes) { m.material[2].map.dispose(); m.material[2].dispose(); floorGroup.remove(m); }
+  floorMeshes.length = 0;
+  list.filter(r => r.type !== 'duct').forEach((r, i) => {
+    const key = CANVASES[r.floor] ? r.floor : 'tile';
+    if (!floorTex[key]) {
+      const t = floorTex[key] = new THREE.CanvasTexture(CANVASES[key][0]);
+      t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
+    }
+    const top = new THREE.MeshStandardMaterial({ map: floorTex[key].clone(), roughness: ['tile', 'kitchen'].includes(key) ? 0.45 : 0.8, emissive: 0xe8822a, emissiveIntensity: 0,
+      polygonOffset: i > 0, polygonOffsetFactor: -i * 0.6, polygonOffsetUnits: -i * 2 });
+    top.map.needsUpdate = true;
+    const m = new THREE.Mesh(slabGeo, [slabSide, slabSide, top, slabSide, slabSide, slabSide]);
+    m.receiveShadow = true;
+    m.userData.room = r;
+    r.topMat = top;
+    placeFloor(m);
+    floorGroup.add(m);
+    floorMeshes.push(m);
+  });
 }
+function placeFloor(m) {                              // size / position a slab from its piece (cheap: used while dragging)
+  const r = m.userData.room, [x0, z0, x1, z1] = r.r, w = x1 - x0, d = z1 - z0, ft = (CANVASES[r.floor] || CANVASES.tile)[1];
+  m.scale.set(w, 1, d);
+  m.position.set(x0 + w / 2, -0.2, z0 + d / 2);
+  m.material[2].map.repeat.set(w / ft, d / ft);
+}
+buildFloors(ROOMS);
 
 /* ---------------- walk-through only: ceiling + room lights ----------------
    A white ceiling over every indoor room (it also blocks the sun, so daylight only comes in
@@ -1171,7 +1225,7 @@ let mode = '3d';
 const walkHud = document.getElementById('walkhud');
 const WALK_FOV = 72;
 const walk = { zoom: Math.min(3, Math.max(0.5, +localStorage.getItem('bhk-walk-zoom') || 1)), yaw: 0, pitch: 0, keys: new Set(), drag: null, vel: new THREE.Vector2(), turnVel: 0, bob: 0, obstacles: [] };
-let editor = null;
+let editor = null, floorEd = null;
 
 function setWallH(h) {
   wallH = h;
@@ -1184,12 +1238,19 @@ function setMode(m) {
   document.querySelectorAll('#views button').forEach(b => b.classList.toggle('on', b.dataset.view === m));
   walkHud.style.display = m === 'walk' ? 'block' : 'none';
   if (m === 'walk') {
+    if (floorEd?.isEditing()) floorEd.exit(true);
     if (editor?.isEditing()) editor.exit();
     if (fm.on) setFurnMode(false);
     controls.enabled = false; tween = null;
     walk.prevWallH = wallH; setWallH(FULL_H);
     walk.obstacles = walkObstacles();
-    { const [ex, ez, ey] = PLANS[PLAN].entry; camera.position.set(ex, EYE, ez); walk.yaw = ey; }
+    { let [ex, ez, ey] = PLANS[PLAN].entry;
+      if (storedFloors && !(roomAt(ex, ez) && canStand(ex, ez))) {   // floors were redrawn: start in the middle of the biggest one you can stand in
+        const spot = ROOMS.filter(r => r.type !== 'duct').sort((a, b) => (b.r[2] - b.r[0]) * (b.r[3] - b.r[1]) - (a.r[2] - a.r[0]) * (a.r[3] - a.r[1]))
+          .map(r => [(r.r[0] + r.r[2]) / 2, (r.r[1] + r.r[3]) / 2]).find(([x, z]) => canStand(x, z));
+        if (spot) [ex, ez, ey] = [spot[0], spot[1], 0];
+      }
+      camera.position.set(ex, EYE, ez); walk.yaw = ey; }
     walk.pitch = -0.05; walk.vel.set(0, 0); walk.turnVel = 0; walk.bob = 0; lastRoom = undefined;
     applyWalkZoom();
     walkMap.style.display = 'block';
@@ -1414,7 +1475,7 @@ addEventListener('pointermove', e => {
     walk.drag = { x: e.clientX, y: e.clientY };
   }
   if (fm.on) { highlight(null); return; }
-  if (e.target !== renderer.domElement || edit.editing || mode === 'walk') { tip.style.display = 'none'; if (edit.editing) highlight(null); return; }
+  if (e.target !== renderer.domElement || edit.editing || floorEd?.isEditing() || mode === 'walk') { tip.style.display = 'none'; if (edit.editing) highlight(null); return; }
   mouse.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
   ray.setFromCamera(mouse, camera);
   const hit = ray.intersectObjects(floorMeshes, false)[0];
@@ -1591,6 +1652,7 @@ function setFurnMode(on) {
   furnBar.style.display = on ? 'flex' : 'none';
   if (on) {
     if (mode === 'walk') setMode('3d');
+    if (floorEd?.isEditing()) floorEd.exit(true);
     if (editor?.isEditing()) editor.exit();
     if (!furn.visible) { furn.visible = true; document.getElementById('tFurn').classList.add('on'); }
   } else { fm.drag = null; fm.hover = null; endMarquee(); select([]); renderer.domElement.style.cursor = ''; }
@@ -1823,13 +1885,13 @@ updateBar();
 
 /* ---------------- plan text ---------------- */
 if (PLANS[PLAN].title) {
-  const P = PLANS[PLAN];
-  document.getElementById('planTitle').innerHTML = P.title;
-  document.getElementById('planSub').textContent = P.sub;
-  const inside = ROOMS.filter(r => r.dims && r.type !== 'balcony').reduce((a, r) => a + r.area, 0);
-  const out = ROOMS.filter(r => r.dims && r.type === 'balcony').reduce((a, r) => a + r.area, 0);
+  const P = PLANS[PLAN], own = PLAN === 'blank' && storedFloors;
+  document.getElementById('planTitle').innerHTML = own ? 'Your Floor Plan<br>Custom Layout' : P.title;
+  document.getElementById('planSub').textContent = own ? 'Floors drawn with Edit → Floors · add walls with Edit → Walls' : P.sub;
+  const inside = unionArea(ROOMS.filter(r => r.dims && r.type !== 'balcony').map(r => r.r));
+  const out = unionArea(ROOMS.filter(r => r.dims && r.type === 'balcony').map(r => r.r));
   document.getElementById('areaTable').innerHTML = (P.sba ? `<tr><td>Super Built-up (video)</td><td>${P.sba}</td></tr>` : '')
-    + `<tr><td>${PLAN === 'blank' ? 'Floor area' : 'Carpet area (rooms)'}</td><td>~${Math.round(P.sba ? total : inside).toLocaleString()} sq.ft</td></tr>`
+    + `<tr><td>${PLAN === 'blank' ? 'Floor area' : storedFloors ? 'Floor area' : 'Carpet area (rooms)'}</td><td>~${Math.round(P.sba ? total : inside).toLocaleString()} sq.ft</td></tr>`
     + (out ? `<tr><td>Balcony / terrace</td><td>~${Math.round(out)} sq.ft</td></tr>` : '');
 }
 
@@ -1991,7 +2053,7 @@ applyLight();
 
 /* double-click a room in the 3D view to rename it */
 renderer.domElement.addEventListener('dblclick', e => {
-  if (fm.on || edit.editing || mode === 'walk') return;
+  if (fm.on || edit.editing || floorEd?.isEditing() || mode === 'walk') return;
   mouse.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
   ray.setFromCamera(mouse, camera);
   const r = ray.intersectObjects(floorMeshes, false)[0]?.object.userData.room;
@@ -2085,10 +2147,10 @@ const settleSaves = () => (idbOk ? idb.settle() : Promise.resolve());
 let layouts = boot.L;
 function storeLayouts() { persist('layouts', layouts); touchProject(); return true; }
 let active = layouts.find(l => l.id === localStorage.getItem(ACTIVE_KEY) && l.plan === PLAN) || null;
-const workData = () => { const K = KEYS[PLAN]; return { walls: localStorage.getItem(K.walls), furn: localStorage.getItem(K.furn), names: localStorage.getItem(K.names) }; };
+const workData = () => { const K = KEYS[PLAN]; return { walls: localStorage.getItem(K.walls), furn: localStorage.getItem(K.furn), names: localStorage.getItem(K.names), floors: localStorage.getItem(K.floors) }; };
 // the last autosave may not have reached the database before the page closed: catch up now
 if (active && Object.entries(workData()).some(([k, v]) => (active[k] ?? null) !== v)) { Object.assign(active, workData(), { updated: Date.now() }); queueMicrotask(storeLayouts); }
-const workSig = () => { const d = workData(); return [d.walls, d.furn, d.names].join('\u0001'); };
+const workSig = () => { const d = workData(); return [d.walls, d.furn, d.names, d.floors].join('\u0001'); };
 let lastSig = workSig(), lastThumb = 0, savedAt = active ? Date.now() : 0;
 const curNameEl = document.getElementById('curName'), saveStateEl = document.getElementById('saveState'), lyList = document.getElementById('lyList');
 
@@ -2179,7 +2241,7 @@ async function guardUnsaved() {
 }
 function loadLayout(l) {
   const K = KEYS[l.plan];
-  for (const k of ['walls', 'furn', 'names']) { if (l[k] == null) localStorage.removeItem(K[k]); else localStorage.setItem(K[k], l[k]); }
+  for (const k of ['walls', 'furn', 'names', 'floors']) { if (l[k] == null) localStorage.removeItem(K[k]); else localStorage.setItem(K[k], l[k]); }
   localStorage.setItem('bhk-plan', l.plan); localStorage.setItem(ACTIVE_KEY, l.id);
   localStorage.removeItem(DIRTY_KEY);
   sunSt.playing = false; saveSun();
@@ -2246,7 +2308,7 @@ document.getElementById('starters').addEventListener('click', async e => {
   const name = mInput.value.trim().slice(0, 60);
   if (!(await guardUnsaved())) return;
   const now = Date.now();
-  const l = { id: newId(), name, plan, walls: null, furn: null, names: null, thumb: null, created: now, updated: now };
+  const l = { id: newId(), name, plan, walls: null, furn: null, names: null, floors: null, thumb: null, created: now, updated: now };
   layouts.push(l); storeLayouts();
   loadLayout(l);
 });
@@ -2258,7 +2320,7 @@ if (active && !active.thumb) setTimeout(() => { active.thumb = captureThumb(); l
    A project = a set of saved layouts plus its working copies, room names, light switches and sun / door
    settings. The open project lives in the normal browser keys (so it is always saved as you work);
    the other projects are packed away in `bhk-projects-v1` until you open them. */
-const WORK_KEYS = () => Object.values(KEYS).flatMap(k => [k.walls, k.furn, k.names, k.furn + '-mine']);
+const WORK_KEYS = () => Object.values(KEYS).flatMap(k => [k.walls, k.furn, k.names, k.floors, k.furn + '-mine']);
 const PROJECT_KEYS = () => [LAYOUTS_KEY, ACTIVE_KEY, DIRTY_KEY, 'bhk-plan', SUN_KEY, 'bhk-doors',
   ...Object.keys(PLANS).map(p => `bhk-lights-${p}`), ...WORK_KEYS()];
 var projects = boot.P;
@@ -2565,4 +2627,49 @@ try {
   console.warn('Wall editor not available:', err);
   const b = document.getElementById('editBtn');
   if (b) { b.disabled = true; b.title = 'Editor failed to load'; }
+}
+
+/* ---------------- floor editor hookup ---------------- */
+const FLOOR_MATS = { wood: 'Wood', tile: 'Light tiles', kitchen: 'Kitchen tiles', bath: 'Bath slate', deck: 'Deck boards', carpet: 'Carpet' };
+function commitFloors(list) {
+  const plain = list.map(p => ({ id: p.id, name: p.name, r: p.r.map(v => Math.round(v * 1000) / 1000), floor: p.floor, ...(p.type ? { type: p.type } : {}) }));
+  const def = PLAN_ROOMS.filter(r => r.type !== 'duct').map(r => ({ ...toPiece(r), name: r.defName ?? r.name }));
+  if (JSON.stringify(plain) === JSON.stringify(def)) localStorage.removeItem(FLOORS_KEY);
+  else localStorage.setItem(FLOORS_KEY, JSON.stringify(plain));
+  try {   // the pieces now carry the room names, so drop the separate renames for them
+    const n = JSON.parse(localStorage.getItem(NAMES_KEY) || '{}');
+    for (const p of plain) delete n[p.id];
+    if (Object.keys(n).length) localStorage.setItem(NAMES_KEY, JSON.stringify(n)); else localStorage.removeItem(NAMES_KEY);
+  } catch {}
+  flush();
+  leaving = true;
+  settleSaves().then(() => location.reload());       // lights, labels, walk map… are all rebuilt from the new floors
+}
+try {
+  const { initFloorEditor } = await import('./floors.js');
+  floorEd = initFloorEditor({
+    THREE, scene, camera, controls, renderer, setMode, fitView,
+    onFrame: cb => frameCbs.push(cb),
+    pieces: () => ROOMS.filter(r => r.type !== 'duct').map(toPiece),
+    planPieces: () => PLAN_ROOMS.filter(r => r.type !== 'duct').map(r => ({ ...toPiece(r), name: r.defName ?? r.name })),
+    walls: () => walls,
+    ducts: () => ROOMS.filter(r => r.type === 'duct').map(r => r.r),
+    preview: list => buildFloors(list),
+    restore: () => buildFloors(ROOMS),            // the real rooms again (hover tips, double-click rename)
+    previewOne: piece => { const m = floorMeshes.find(m => m.userData.room === piece); if (m) placeFloor(m); else buildFloors(floorMeshes.map(m => m.userData.room)); },
+    commit: commitFloors,
+    unionArea,
+    materials: FLOOR_MATS,
+    swatch: k => (CANVASES[k] || CANVASES.tile)[0].toDataURL(),
+    showRoomLabels: on => { labelLayer.style.display = on ? '' : 'none'; },
+    exitOthers: () => { if (mode === 'walk') setMode('3d'); if (fm.on) setFurnMode(false); if (editor?.isEditing()) editor.exit(); },
+  });
+  // opening the wall / window editor closes the floor editor first (applying its changes)
+  for (const id of ['editBtn', 'winBtn']) document.getElementById(id)?.addEventListener('click', e => {
+    if (floorEd.isEditing() && floorEd.exit(true)) e.stopImmediatePropagation();   // true = the page reloads to apply
+  }, true);
+} catch (err) {
+  console.warn('Floor editor not available:', err);
+  const b = document.getElementById('floorBtn');
+  if (b) { b.disabled = true; b.title = 'Floor editor failed to load'; }
 }
