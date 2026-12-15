@@ -2877,8 +2877,15 @@ async function addStorey() {
   }
   if (choice === 'copy') {
     const src = n - 1, plan = planOf(src);
-    const wl = loadWalls(keyOf(src, 'walls')) || generateWalls(PLANS[plan].rooms);
-    const pieces = piecesOf(src).filter(p => p.type !== 'stairs');   // stairs below become the stairwell here
+    const all = piecesOf(src), pieces = all.filter(p => p.type !== 'stairs');   // stairs below become the stairwell here
+    // a door with no floor on one side leads outside (the front door): upstairs it becomes plain wall
+    const onFloor = (x, z) => all.some(p => x > p.r[0] && x < p.r[2] && z > p.r[1] && z < p.r[3]);
+    const wl = (loadWalls(keyOf(src, 'walls')) || generateWalls(PLANS[plan].rooms)).map(w => {
+      if (w.type !== 'door') return w;
+      const len = Math.hypot(w.x2 - w.x1, w.z2 - w.z1) || 1, nx = -(w.z2 - w.z1) / len, nz = (w.x2 - w.x1) / len;
+      const mx = (w.x1 + w.x2) / 2, mz = (w.z1 + w.z2) / 2, d = 0.75;
+      return onFloor(mx + nx * d, mz + nz * d) && onFloor(mx - nx * d, mz - nz * d) ? w : { ...w, type: 'wall' };
+    });
     const names = localStorage.getItem(keyOf(src, 'names'));
     STOREYS.push({ name: storeyName(n), plan });
     for (const kind of ['walls', 'furn', 'names', 'floors']) localStorage.removeItem(keyOf(n, kind));
