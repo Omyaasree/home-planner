@@ -153,6 +153,7 @@ const storedFloors = readFloors(LEVEL);
 const stairsOf = k => (k >= 0 && k < STOREYS.length ? piecesOf(k).filter(p => p.type === 'stairs').map(p => ({ r: p.r.map(Number), dir: 'nsew'.includes(p.dir) && p.dir ? p.dir : 'n' })) : []);
 const UP_STAIRS = stairsOf(LEVEL);                       // stairs on this floor, going up
 const HOLES = stairsOf(LEVEL - 1);                       // stairwells in this floor (stairs coming up from below)
+const HAS_ABOVE = LEVEL < STOREYS.length - 1;            // top floor: its stairs don't lead anywhere yet
 // 0 at the bottom of a flight, 1 at the top; null when (x, z) is not on it
 function stairT(s, x, z) {
   const [x0, z0, x1, z1] = s.r;
@@ -500,7 +501,7 @@ const FIX_ON = 0xfff4dc, FIX_OFF = 0x8d877f;
       lr.kinds.add('wall'); lr.mats.wall = [m];
       continue;
     }
-    for (const [cx0, cz0, cx1, cz1] of cutRects(r.r, UP_STAIRS.map(s => s.r))) {   // open above stairs going up
+    for (const [cx0, cz0, cx1, cz1] of cutRects(r.r, HAS_ABOVE ? UP_STAIRS.map(s => s.r) : [])) {   // open above stairs going up (if there's a floor to reach)
       const c = new THREE.Mesh(new THREE.PlaneGeometry(cx1 - cx0, cz1 - cz0), ceilMat);
       c.rotation.x = Math.PI / 2;                       // faces down into the room
       c.position.set((cx0 + cx1) / 2, FULL_H, (cz0 + cz1) / 2);
@@ -1582,6 +1583,22 @@ function walkObstacles() {
 }
 const BODY = 0.45;
 const hitsFurniture = (x, z) => walk.obstacles.some(([a, b, c, d]) => x > a - BODY && x < c + BODY && z > b - BODY && z < d + BODY);
+/* stairs on the top floor have no floor to reach yet: the ceiling stays closed over them, so you can only
+   climb until your head would touch it (moving back down is always allowed) */
+const HEADROOM = FULL_H - 0.6 - 5.4;                    // the highest a step can lift you under the ceiling
+let toldNoAbove = false;
+function headHits(x, z, ox, oz) {
+  if (HAS_ABOVE) return false;
+  for (const st of UP_STAIRS) {
+    const t = stairT(st, x, z);
+    if (t == null || t * LEVEL_H <= HEADROOM) continue;
+    const t0 = stairT(st, ox, oz);
+    if (t0 != null && t <= t0) continue;                // going down, or across
+    if (!toldNoAbove) { toldNoAbove = true; toast('These stairs have no floor to reach yet: Build → Add a floor above'); }
+    return true;
+  }
+  return false;
+}
 function canStand(x, z, ignoreFurn) { return !blocked(x, z) && (ignoreFurn || !hitsFurniture(x, z)); }
 
 function roomAt(x, z) {
@@ -1679,8 +1696,8 @@ function updateWalk(dt) {
   const p = camera.position;
   const stuck = !canStand(p.x, p.z);                 // e.g. after furniture was moved onto you
   const dx = walk.vel.x * dt, dz = walk.vel.y * dt;
-  if (canStand(p.x + dx, p.z, stuck)) p.x += dx; else walk.vel.x = 0;   // slide along walls
-  if (canStand(p.x, p.z + dz, stuck)) p.z += dz; else walk.vel.y = 0;
+  if (canStand(p.x + dx, p.z, stuck) && !headHits(p.x + dx, p.z, p.x, p.z)) p.x += dx; else walk.vel.x = 0;   // slide along walls
+  if (canStand(p.x, p.z + dz, stuck) && !headHits(p.x, p.z + dz, p.x, p.z)) p.z += dz; else walk.vel.y = 0;
   // head bob while walking
   const v = Math.hypot(walk.vel.x, walk.vel.y);
   walk.bob += v * dt * 1.6;
@@ -3181,6 +3198,7 @@ async function pushAll() {
   } catch (e) { console.warn('cloud sync failed', e); cloudMsg = `Sync failed: ${e.message || e}`; }
   syncDone();
 }
+const TOMB_DAYS = 90;
 async function pullAll() {
   if (!sb || !cloudUser || leaving) return;
   if (syncing) { syncAgain = true; return; }
@@ -3213,13 +3231,25 @@ async function pullAll() {
         changed = true;
       }
     }
-    for (const r of rows) if (r.deleted && local.has(r.id) && (local.get(r.id).updated || 0) <= r.updated) {
-      const loc = local.get(r.id);
+    // gone from the cloud: deleted on another device (marker still there), or deleted so long ago that the marker
+    // was cleared, if this device hasn't changed the project since it last synced it
+    const inCloud = new Set(rows.map(r => r.id));
+    const gone = new Set([
+      ...rows.filter(r => r.deleted && local.has(r.id) && (local.get(r.id).updated || 0) <= r.updated).map(r => local.get(r.id)),
+      ...projects.filter(p => p.owner === uid && p.syncedAt && !inCloud.has(p.id) && !gonePending.has(p.id) && (p.updated || 0) <= p.syncedAt),
+    ]);
+    for (const loc of gone) {
       if (loc.owner && loc.owner !== uid) continue;
       if (loc === project) openGone = true; else projects = projects.filter(x => x !== loc);
       changed = true;
     }
     if (changed) { persistQuiet('projects', projects); renderProjects(); }
+    // clear delete markers older than TOMB_DAYS: every device that synced since then has already removed the project
+    const cutoff = Date.now() - TOMB_DAYS * 864e5;
+    if (rows.some(r => r.deleted && r.updated < cutoff)) {
+      const { error: e3 } = await sb.from('projects').delete().eq('user_id', uid).eq('deleted', true).lt('updated', cutoff);
+      if (e3) console.warn('clearing old delete markers failed', e3);
+    }
     lastSync = Date.now(); cloudMsg = '';
     next = { openNewer, openGone, changed };
   } catch (e) { console.warn('cloud pull failed', e); cloudMsg = `Sync failed: ${e.message || e}`; }
@@ -3593,7 +3623,7 @@ function renderStoreys() {
   const sb = document.getElementById('storeyBtnSub'); if (sb) sb.textContent = `Build the ${next} on top of the ${top}`;
   const rows = STOREYS.map((st, k) => ({ st, k })).reverse().map(({ st, k }) => `
     <div class="sr${k === LEVEL ? ' cur' : ''}" data-k="${k}">
-      <button class="go" data-a="go"><b>${escH(st.name)}</b><small>${k === LEVEL ? '● you are here · ' : ''}${escH(k ? PLAN_NAME[st.plan] : PLAN_NAME[GROUND])}${stairsOf(k).length ? ' · stairs up' : ''}</small></button>
+      <button class="go" data-a="go"><b>${escH(st.name)}</b><small>${k === LEVEL ? '● you are here · ' : ''}${escH(k ? PLAN_NAME[st.plan] : PLAN_NAME[GROUND])}${stairsOf(k).length ? (k < STOREYS.length - 1 ? ' · stairs up' : ' · stairs (no floor above yet)') : ''}</small></button>
       <button data-a="ren" title="Rename">✎</button>${k ? '<button data-a="del" class="danger" title="Delete this floor">🗑</button>' : ''}
     </div>`).join('');
   storeyMenu.innerHTML = `<div class="sh">Floors in this layout</div>${rows}

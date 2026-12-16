@@ -8,7 +8,7 @@ create table if not exists public.projects (
   id       text    not null,                  -- the app's project id
   name     text    not null default '',
   updated  bigint  not null default 0,        -- last change, ms since 1970 (newest wins when syncing)
-  deleted  boolean not null default false,    -- deleted on one device → removed on the others
+  deleted  boolean not null default false,    -- deleted on one device → removed on the others; the app clears these markers after 90 days
   data     jsonb,                             -- { created, count, thumb, store: { …project data… } }
   primary key (user_id, id)
 );
