@@ -102,17 +102,23 @@ export function initFloorEditor(api) {
   Overlapping floors are fine — the one in front shows (e.g. a rug of tiles on a wood floor).
 </div>`;
   document.body.appendChild(panel);
+
+  // every field gets its row's label as its accessible name (the labels are plain text beside them)
+  panel.querySelectorAll('.row').forEach(r => { const f = r.querySelector('input,select'), t = r.querySelector(':scope > span'); if (f && t && !f.hasAttribute('aria-label')) f.setAttribute('aria-label', t.textContent.trim()); });
   const el = {};
   panel.querySelectorAll('[data-k]').forEach(n => { el[n.dataset.k] = n; });
   const layer = document.createElement('div'); layer.id = 'flLabels'; document.body.appendChild(layer);
 
   // ---------- state ----------
+  let committing = false;                              // Done was pressed: the page is reloading with the new floors
   let editing = false, pieces = [], startSig = '', selId = null, tool = 'select', drag = null, newMat = 'wood';
   const undoStack = [];
   const fresh = new Set();     // floors drawn in this session: their default name follows the material
   const sig = () => JSON.stringify(pieces.map(p => [p.id, p.name, p.r, p.floor, p.type || '', p.dir || '']));
   const sel = () => pieces.find(p => p.id === selId) || null;
-  const pushUndo = () => { undoStack.push(JSON.stringify({ pieces, selId })); if (undoStack.length > UNDO_MAX) undoStack.shift(); };
+  // (only the plain data: the 3D preview hangs materials on the pieces, which must not be copied)
+  const plain = p => ({ id: p.id, name: p.name, r: [...p.r], floor: p.floor, ...(p.type ? { type: p.type } : {}), ...(p.dir ? { dir: p.dir } : {}) });
+  const pushUndo = () => { undoStack.push(JSON.stringify({ pieces: pieces.map(plain), selId })); if (undoStack.length > UNDO_MAX) undoStack.shift(); };
   const r3 = v => Math.round(v * 1000) / 1000;
   const newId = () => 'f' + Date.now().toString(36).slice(-4) + Math.random().toString(36).slice(2, 6);
 
@@ -303,8 +309,10 @@ export function initFloorEditor(api) {
       else if (e.key === 'Escape') { el[k].dataset.cancel = '1'; el[k].blur(); }
       e.stopPropagation();
     });
+    el[k].addEventListener('focus', () => { el[k].dataset.shown = el[k].value; });
     el[k].addEventListener('blur', () => {
       if (el[k].dataset.cancel) { delete el[k].dataset.cancel; refresh(); return; }
+      if (el[k].value === el[k].dataset.shown) { refresh(); return; }   // untouched: don't round it to the inch shown
       if (k === 'name') {
         const p = sel(), v = el.name.value.trim().slice(0, 40);
         if (p && v !== p.name) { pushUndo(); p.name = v; refresh(); }
@@ -429,10 +437,11 @@ export function initFloorEditor(api) {
   canvas.addEventListener('contextmenu', e => { if (editing) e.preventDefault(); });
 
   window.addEventListener('keydown', e => {
-    if (!editing) return;
+    if (!editing || committing || document.querySelector('#modal.show, #gallery.show, #tabPause')) return;   // a dialog is in front
     const tag = e.target?.tagName;
     if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
     const p = sel();
+    if (!p && e.key.startsWith('Arrow')) { e.preventDefault(); e.stopPropagation(); return; }   // arrows never leave the editor
     if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); }
     else if ((e.key === 'Delete' || e.key === 'Backspace') && p) { e.preventDefault(); deleteSel(); }
     else if (e.key === 'Escape') { if (tool !== 'select') setTool('select'); else select(null); }
@@ -497,11 +506,13 @@ export function initFloorEditor(api) {
   // apply = keep the changes (stores them and reloads the page). Returns true when a reload is under way.
   function exit(apply) {
     if (!editing) return false;
+    if (committing) return true;
     if (document.activeElement && panel.contains(document.activeElement)) document.activeElement.blur();
     const changed = sig() !== startSig;
     if (apply && changed && pieces.length) {
       panel.querySelector('[data-act="done"]').textContent = 'Applying…';
-      api.commit(pieces.map(p => ({ ...p, r: [...p.r] })));
+      committing = true; panel.style.pointerEvents = 'none'; panel.style.opacity = '.7';
+      api.commit(pieces.map(plain));
       return true;
     }
     editing = false; drag = null; selId = null;

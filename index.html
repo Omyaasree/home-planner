@@ -3,7 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>3 BHK Grand — Interactive Home</title>
+<title>Home Planner 3D</title>
+<meta name="description" content="Plan your home in 3D: draw floors and walls, add windows and furniture in real sizes, check the sunlight and walk through it.">
+<meta name="theme-color" content="#2b1f18">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%232b1f18'/%3E%3Cpath d='M14 32 32 16l18 16v16H38V36H26v12H14z' fill='%23e8822a'/%3E%3C/svg%3E">
 <style>
   :root{
     --bg:#5b4334; --panel:rgba(43,31,24,.9); --panel-solid:#2f231b; --ink:#f6efe7; --muted:#c9b8a8; --faint:rgba(246,239,231,.55);
@@ -30,7 +33,7 @@
   .hint b{color:#e8dccf;font-weight:600}
 
   /* ================= top bar: project · floors · sun, compass, account ================= */
-  #layoutChip{position:fixed;top:var(--top);left:16px;z-index:8;height:var(--barH);max-width:min(380px,calc(50% - 150px));
+  #layoutChip{position:fixed;top:var(--top);left:16px;z-index:8;height:var(--barH);max-width:min(380px,calc(50% - 190px));
     display:flex;align-items:center;gap:10px;padding:0 12px 0 10px;border-radius:12px;text-align:left}
   #layoutChip:hover{background:rgba(58,42,32,.94)}
   #layoutChip .bar{width:5px;align-self:stretch;margin:9px 0;background:var(--accent);border-radius:3px;flex:none}
@@ -295,7 +298,32 @@
     justify-content:center;gap:8px 14px;max-width:calc(100% - 32px);background:var(--panel);backdrop-filter:blur(8px);
     border:1px solid var(--line);border-radius:12px;padding:10px 14px;font-size:13px}
   #furnbar .grp{display:flex;gap:6px}
-  #fName{font-weight:600;min-width:150px}
+  #furnbar .fsel{display:flex;flex-direction:column;min-width:170px;max-width:260px;line-height:1.25}
+  #fName{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #fSize{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+  #furnbar .grp button{min-width:34px}
+  #furnbar button.add{background:var(--accent);border-color:var(--accent);color:#2b1f18;font-weight:600}
+  #furnbar button.add:hover{filter:brightness(1.08)}
+  #furnbar select{background:rgba(0,0,0,.28);color:#fff;border:1px solid rgba(255,255,255,.18);border-radius:8px;padding:5px 6px;font:inherit;font-size:12.5px;max-width:170px}
+  #furnbar .dot{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:6px;vertical-align:-1px;border:1px solid rgba(255,255,255,.5);
+    background:conic-gradient(#b8643f,#d0a23c,#9aa98a,#7d93a8,#5e3a4f,#b8643f)}
+  #furnbar .tg{color:#f4b860;font-weight:600}
+  #fColors{position:absolute;bottom:calc(100% + 8px);left:50%;transform:translateX(-50%);background:var(--panel);backdrop-filter:blur(10px);
+    border:1px solid var(--line);border-radius:12px;padding:10px 12px;box-shadow:var(--shadow);width:290px}
+  #fColors .ft{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:#e8dccf;font-weight:700;margin-bottom:8px}
+  #fColors .linkbtn{margin-top:8px}
+  .sw{display:flex;flex-wrap:wrap;gap:7px}
+  .sw button{width:26px;height:26px;min-width:0;border-radius:50%;padding:0;border:1.5px solid rgba(255,255,255,.28);box-shadow:inset 0 0 0 1px rgba(0,0,0,.15)}
+  .sw button:hover{transform:scale(1.12)}
+  .sw button.on{outline:2px solid var(--accent);outline-offset:2px}
+  .finish{padding:4px 4px 2px}
+  .finish .fh{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px}
+  .finish .fh b{font-size:13px}
+  .finish .fh small,.finish .fnote{font-size:11px;color:var(--muted)}
+  .finish .fnote{display:block;margin-top:7px}
+  #measure .mtag{position:fixed;z-index:5;display:none;transform:translate(-50%,-50%);pointer-events:auto;background:rgba(30,22,17,.88);color:#fff;
+    border:1px solid rgba(255,255,255,.35);border-radius:6px;padding:1px 6px;font-size:11.5px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+  #measure .mtag.tight{background:#8a4b12;border-color:#f4b860;color:#ffe7c4}
   #furnbar .fhint{flex-basis:100%;text-align:center;font-size:11px;color:var(--muted)}
   #marquee{position:fixed;z-index:6;display:none;pointer-events:none;border:1.5px dashed #e8822a;background:rgba(232,130,42,.12);border-radius:3px}
 
@@ -304,7 +332,26 @@
   #dash.show{display:flex}
   body:has(#dash.show) #furnbar{left:calc(50% - 161px);max-width:calc(100% - 370px)}
   #dash.drop{outline:2px dashed var(--accent);outline-offset:-4px}
-  #dash .dhead{display:flex;justify-content:space-between;align-items:center;font-size:15px}
+  #dash .dhead{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:15px;margin-bottom:10px}
+  #dash .dtabsTop{flex:1}
+  #dash .dtabsTop button{font-size:12.5px;padding:6px 8px}
+  #dAddView,#dStoreView{display:flex;flex-direction:column;min-height:0;flex:1}
+  #dAddView[hidden],#dStoreView[hidden]{display:none}
+  #catFind{margin:0 0 8px;background:rgba(0,0,0,.28);color:#fff;border:1px solid rgba(255,255,255,.15);border-radius:8px;padding:7px 9px;font:inherit;font-size:12.5px;outline:none}
+  #catFind:focus{border-color:var(--accent)}
+  #catGroups{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px}
+  #catGroups button{font-size:11px;padding:3px 9px;border-radius:999px}
+  #catList{overflow:auto;flex:1;min-height:60px;margin:0 -4px;padding:0 4px}
+  #catList .cgh{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:#e8dccf;font-weight:700;margin:12px 0 4px}
+  #catList .citem{display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:10px;margin:3px 0;background:rgba(255,255,255,.04);cursor:pointer;border:1px solid transparent}
+  #catList .citem:hover{background:rgba(232,130,42,.16);border-color:rgba(232,130,42,.45)}
+  #catList .csym{flex:none;width:64px;height:44px;border-radius:7px;background:rgba(0,0,0,.22);color:#e8dccf;display:grid;place-items:center}
+  #catList .csym svg{display:block}
+  #catList .cnm{flex:1;min-width:0}
+  #catList .cnm b{display:block;font-size:13px;font-weight:600}
+  #catList .cnm small{display:block;color:var(--muted);font-size:11px}
+  #catList .csz{display:flex;flex-wrap:wrap;gap:3px;margin-top:4px}
+  #catList .csz button{font-size:10.5px;padding:1px 7px;border-radius:999px}
   #dash .dhead button{padding:2px 8px}
   #dash .dsum{color:var(--muted);font-size:12px;margin:4px 0 10px}
   #dash .dbtns{display:grid;grid-template-columns:1fr 1fr;gap:6px}
@@ -347,10 +394,11 @@
   .lrh{display:flex;align-items:center;gap:6px}
   .lrn{flex:1;font-weight:600;font-size:12px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .lrn small{margin-left:6px;font-weight:500;color:var(--accent);font-size:10.5px}
-  .sw{all:unset;cursor:pointer;width:30px;height:16px;border-radius:9px;background:rgba(255,255,255,.18);position:relative;flex:none;transition:background .15s}
-  .sw i{position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:#d8cfc5;transition:left .15s,background .15s}
-  .sw.on{background:#e8a33a}
-  .sw.on i{left:16px;background:#fff8e6}
+  .lsw{all:unset;cursor:pointer;width:30px;height:16px;border-radius:9px;background:rgba(255,255,255,.18);position:relative;flex:none;transition:background .15s}
+  .lsw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .lsw i{position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:#d8cfc5;transition:left .15s,background .15s}
+  .lsw.on{background:#e8a33a}
+  .lsw.on i{left:16px;background:#fff8e6}
   .lks{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}
   .lk{font-size:10.5px;padding:3px 7px;border-radius:12px;display:inline-flex;align-items:center;gap:4px;color:var(--muted)}
   .lk .ic{font-size:11px;filter:grayscale(1) opacity(.55)}
@@ -387,6 +435,26 @@
     #layoutChip{max-width:calc(100% - 200px)}
     #sunchip{display:none !important}
   }
+  @media (max-width:900px){              /* the furniture panel can't sit beside the bar: it goes above it, clear of the tool rail */
+    body:has(#dash.show) #furnbar{left:50%;max-width:calc(100% - 24px)}
+    #dash{left:96px;right:12px;width:auto;max-height:calc(100% - var(--below) - 230px)}
+    #furnbar .fhint{display:none}
+    #furnbar{bottom:10px;padding:8px 10px;gap:6px 8px}
+    #furnbar .fsel{min-width:0;flex-basis:100%;align-items:center;text-align:center}
+  }
+  body:has(#walkmap.big) #walkhud{max-width:calc(100% - 500px)}
+  @media (max-width:700px){
+    #walkhud{max-width:calc(100% - 264px) !important;line-height:1.7;padding:7px 10px}
+    #walkhud .zh{display:none}
+    body:has(#walkmap.big) #walkhud{display:none !important}
+  }
+  @media (max-width:900px){
+    body:has(#lightPanel.show) #roomhud{left:calc(50% - 92px)}
+  }
+  #tabPause{position:fixed;inset:0;z-index:100;display:grid;place-items:center;background:rgba(20,14,10,.72);backdrop-filter:blur(6px)}
+  #tabPause .tp{max-width:380px;margin:16px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:22px;box-shadow:var(--shadow);text-align:center}
+  #tabPause b{font-size:16px}
+  #tabPause p{color:var(--muted);font-size:13px;line-height:1.5;margin:10px 0 16px}
   @media (max-width:560px){
     #acctBtn span{display:none}
     #acctBtn{padding:0 12px}
@@ -436,7 +504,7 @@
 
 <div id="tip"></div>
 <div id="walkhud"><kbd>↑</kbd><kbd>↓</kbd> walk · <kbd>←</kbd><kbd>→</kbd> turn · <kbd>A</kbd><kbd>D</kbd> sidestep · hold <kbd>Shift</kbd> to run · drag to look · click the map to jump · <kbd>M</kbd> bigger map · <kbd>L</kbd> lights · <kbd>Esc</kbd> exit
-  <span class="zoomctl">Zoom <button data-z="-" title="Zoom out (−)">−</button><input type="range" id="walkZoom" min="0.5" max="3" step="0.05" value="1"><button data-z="+" title="Zoom in (+)">+</button><span id="walkZoomVal">1.0×</span><button data-z="0" title="Reset zoom (0)">Reset</button> <span class="zh">scroll / pinch</span></span></div>
+  <span class="zoomctl">Zoom <button data-z="-" title="Zoom out (−)">−</button><input type="range" id="walkZoom" min="0.5" max="3" step="0.05" value="1" aria-label="Walk-through zoom"><button data-z="+" title="Zoom in (+)">+</button><span id="walkZoomVal">1.0×</span><button data-z="0" title="Reset zoom (0)">Reset</button> <span class="zh">scroll / pinch</span></span></div>
 <div id="roomhud"></div>
 <canvas id="walkmap" title="Click to jump there"></canvas>
 <aside id="lightPanel" aria-label="Light switches">
@@ -533,9 +601,15 @@
           <span><b>Add a floor above</b><small id="storeyBtnSub">Build the first floor on top of this one</small></span></button>
         <div class="sep"></div>
         <button id="furnBtn" class="tool"><span class="ti"><svg class="ic" viewBox="0 0 24 24"><path d="M5 11V8a2 2 0 012-2h10a2 2 0 012 2v3"/><path d="M3 13a2 2 0 014 0v1h10v-1a2 2 0 014 0v5H3z"/><path d="M6 18v2M18 18v2"/></svg></span>
-          <span><b>Move furniture</b><small>Select, drag and rotate pieces</small></span></button>
+          <span><b>Arrange furniture</b><small>Move, turn, colour and duplicate pieces</small></span></button>
         <button id="dashBtn" class="tool"><span class="ti"><svg class="ic" viewBox="0 0 24 24"><path d="M3 7l9-4 9 4v10l-9 4-9-4z"/><path d="M3 7l9 4 9-4M12 11v10"/></svg></span>
-          <span><b>Furniture storage</b><small>Store pieces and put them back</small></span></button>
+          <span><b>Add furniture</b><small>Sofas, beds, rugs, lamps… in real sizes</small></span></button>
+        <div class="sep"></div>
+        <div class="finish">
+          <div class="fh"><b>Wall paint</b><small id="paintName">Warm white</small></div>
+          <div class="sw" id="paintSw" role="group" aria-label="Wall paint colours"></div>
+          <small class="fnote">Paints every wall on this floor.</small>
+        </div>
       </div>
       <div class="hint">Changes save themselves into the layout you have open.</div>
     </section>
@@ -581,99 +655,59 @@
   </div>
 </div>
 
-<div id="modal" role="dialog" aria-modal="true"><div class="box"><h4 id="mTitle"></h4><p id="mMsg"></p><input id="mInput" autocomplete="off" spellcheck="false"><div class="mb" id="mBtns"></div></div></div>
+<div id="modal" role="dialog" aria-modal="true" aria-labelledby="mTitle" aria-describedby="mMsg"><div class="box"><h4 id="mTitle"></h4><p id="mMsg"></p><input id="mInput" autocomplete="off" spellcheck="false" aria-labelledby="mTitle"><div class="mb" id="mBtns"></div></div></div>
 <div id="toast" role="status"></div>
 <div id="marquee"></div>
-<aside id="dash">
-  <div class="dhead"><b>Furniture storage</b><button id="dashClose" title="Hide">✕</button></div>
-  <div class="dsum" id="dashSum"></div>
-  <div class="dbtns">
-    <button id="dDefault" title="Every piece back in its original place">⟲ Default setup</button>
-    <button id="dStoreAll" class="danger" title="Empty the home: every piece goes into storage">⇥ Store everything</button>
-    <button id="dSaveMine" title="Remember the current arrangement">★ Save my layout</button>
-    <button id="dLoadMine" title="Go back to your saved arrangement">↺ My layout</button>
-    <button id="dStarters" style="grid-column:1/-1" title="Studio, 1 BHK + movie room, 2 BHK, 3 BHK, loft, empty floor">⌂ Starter layouts…</button>
+<aside id="dash" aria-label="Furniture">
+  <div class="dhead"><div class="btns seg dtabsTop"><button data-dtab="add" class="on">＋ Add furniture</button><button data-dtab="store">Storage</button></div>
+    <button id="dashClose" title="Hide" aria-label="Hide the furniture panel">✕</button></div>
+  <div id="dAddView">
+    <input id="catFind" type="search" placeholder="Search: sofa, rug, queen bed…" autocomplete="off" spellcheck="false">
+    <div id="catGroups"></div>
+    <div id="catList"></div>
+    <div class="dhint"><b>Click</b> a piece to add it in the middle of your view, or <b>drag</b> it onto the floor. Pick a size on the chips. Sizes are real.</div>
   </div>
-  <input id="dashFind" type="search" placeholder="Search furniture…" autocomplete="off" spellcheck="false">
-  <div class="dtabs"><button data-show="stored" class="on">In storage</button><button data-show="home">In the home</button><button data-show="all">All</button></div>
-  <div id="dashList"></div>
-  <div class="dhint"><b>Drag</b> a piece onto the floor to place it there, or click <b>Place</b> to put it back where it was.
-    In the home, select pieces and press <b>Delete</b> (or drag them onto this panel) to store them here.</div>
+  <div id="dStoreView" hidden>
+    <div class="dsum" id="dashSum"></div>
+    <div class="dbtns">
+      <button id="dDefault" title="The plan's pieces back in their original places; pieces you added go to storage">⟲ Default setup</button>
+      <button id="dStoreAll" class="danger" title="Empty the home: every piece goes into storage">⇥ Store everything</button>
+      <button id="dSaveMine" title="Remember the current arrangement">★ Save my layout</button>
+      <button id="dLoadMine" title="Go back to your saved arrangement">↺ My layout</button>
+      <button id="dStarters" style="grid-column:1/-1" title="Studio, 1 BHK + movie room, 2 BHK, 3 BHK, loft, empty floor">⌂ Starter layouts…</button>
+    </div>
+    <input id="dashFind" type="search" placeholder="Search furniture…" autocomplete="off" spellcheck="false">
+    <div class="dtabs"><button data-show="stored" class="on">In storage</button><button data-show="home">In the home</button><button data-show="all">All</button></div>
+    <div id="dashList"></div>
+    <div class="dhint"><b>Drag</b> a piece onto the floor to place it there, or click <b>Place</b> to put it back where it was.
+      In the home, select pieces and press <b>Delete</b> (or drag them onto this panel) to store them here.</div>
+  </div>
 </aside>
+<div id="measure"></div>
 <div id="furnbar">
-  <span id="fName"></span>
+  <div class="fsel"><b id="fName"></b><small id="fSize"></small></div>
   <span class="grp">
-    <button data-rot="-90" data-need-sel title="Rotate left (Shift+R)">⟲ 90°</button>
-    <button data-rot="90" data-need-sel title="Rotate right (R)">⟳ 90°</button>
-    <button data-rot="15" data-need-sel title="Rotate 15°">⟳ 15°</button>
-    <button id="fDel" data-need-sel class="danger" title="Move to storage (Delete key)">⇥ Store</button>
-    <button id="fAll" title="Select everything (⌘/Ctrl+A)">Select all</button>
+    <button data-rot="-90" data-need-sel title="Turn left 90° (Shift+R)" aria-label="Turn left 90°">⟲</button>
+    <button data-rot="90" data-need-sel title="Turn right 90° (R)" aria-label="Turn right 90°">⟳</button>
+    <button data-rot="15" data-need-sel title="Turn 15°">15°</button>
   </span>
   <span class="grp">
+    <select id="fVariant" title="Size" hidden></select>
+    <button id="fColor" data-need-sel title="Colour and finish"><i class="dot"></i>Colour</button>
+    <button id="fDup" data-need-sel title="Duplicate (⌘/Ctrl+D)">Duplicate</button>
+    <button id="fDel" data-need-sel class="danger" title="Move to storage (Delete key)">Store</button>
+  </span>
+  <span class="grp">
+    <button id="fAdd" class="add" title="Sofas, beds, tables, rugs, lamps… in real sizes">＋ Add furniture</button>
+    <button id="fMeasure" title="Show the clear gap to walls and furniture (M)">Gaps</button>
     <button id="fUndo" title="Undo (⌘/Ctrl+Z)">Undo</button>
-    <button id="fReset" title="Put every piece back where it started">Default setup</button>
     <button id="fDone" class="on">Done</button>
   </span>
-  <span class="fhint">Drag to move · <b>Shift-click</b> to add/remove pieces · <b>Shift-drag</b> on empty floor to box-select · selected pieces move &amp; rotate together · Alt = no snapping · R rotate · Del delete · drag empty space to orbit</span>
+  <div id="fColors" hidden></div>
+  <span class="fhint">Drag to move: it snaps flush to walls (hold Alt to place freely) · arrow keys nudge 3″ (Shift 1′) · <b>Shift-click</b> or <b>Shift-drag</b> to pick several · <span class="tg">amber gaps</span> are tight to walk through (aim for 3′)</span>
 </div>
 
-<script>
-  // side panel (tool rail + one panel), account popover and starter gallery; remembered between visits
-  (() => {
-    const KEY = 'bhk-ui-v1';
-    const st = JSON.parse(localStorage.getItem(KEY) || '{}');
-    const panel = document.getElementById('panel');
-    const save = () => localStorage.setItem(KEY, JSON.stringify(st));
-    const apply = () => {
-      panel.classList.toggle('collapsed', !st.open);
-      document.querySelectorAll('#rail [data-tab]').forEach(b => b.setAttribute('aria-expanded', !!st.open && b.dataset.tab === st.tab));
-      dispatchEvent(new Event('resize')); // re-center the 3D view
-    };
-    const tab = t => {
-      st.tab = t; save();
-      document.querySelectorAll('#rail [data-tab]').forEach(b => { b.classList.toggle('on', b.dataset.tab === t); b.setAttribute('aria-selected', b.dataset.tab === t); });
-      document.querySelectorAll('.pane').forEach(p => p.classList.toggle('on', p.dataset.pane === t));
-      document.getElementById('paneTitle').innerHTML = document.querySelector(`.pane[data-pane="${t}"]`)?.dataset.title || '';
-    };
-    const open = on => { st.open = on; save(); apply(); };
-    // click a tool to open its panel; click it again (or ✕) to close
-    document.querySelectorAll('#rail [data-tab]').forEach(b => b.onclick = () => {
-      if (st.open && st.tab === b.dataset.tab) open(false); else { tab(b.dataset.tab); open(true); }
-    });
-    document.getElementById('panelClose').onclick = () => open(false);
-    // used by the app: open the panel on a given tab
-    window.openPanelTab = t => { tab(t); if (!st.open || panel.classList.contains('collapsed')) open(true); };
-    tab(st.tab || 'view');
-    apply();
-    // keys 1–5 open the panels (not while typing or in a dialog)
-    addEventListener('keydown', e => {
-      if (e.metaKey || e.ctrlKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(e.target?.tagName) || document.querySelector('#modal.show,#gallery.show')) return;
-      const t = ['view', 'sun', 'edit', 'rooms', 'layouts'][+e.key - 1];
-      if (t && e.key.length === 1) { if (st.open && st.tab === t) open(false); else window.openPanelTab(t); }
-    });
-
-    // account popover
-    const ab = document.getElementById('acctBtn'), ap = document.getElementById('acctPop');
-    const showAcct = on => { ap.classList.toggle('show', on); ab.setAttribute('aria-expanded', on); if (on) setTimeout(() => ap.querySelector('input')?.focus(), 30); };
-    ab.onclick = e => { e.stopPropagation(); showAcct(!ap.classList.contains('show')); };
-    window.showAccount = showAcct;
-    addEventListener('pointerdown', e => { if (ap.classList.contains('show') && !ap.contains(e.target) && !ab.contains(e.target) && !e.target.closest?.('#modal')) showAcct(false); });
-
-    // starter gallery
-    const g = document.getElementById('gallery');
-    window.openGallery = on => g.classList.toggle('show', on !== false);
-    document.getElementById('galleryX').onclick = () => openGallery(false);
-    g.addEventListener('click', e => { if (e.target === g) openGallery(false); });
-    document.getElementById('lyNew').onclick = () => openGallery(true);
-
-    document.getElementById('layoutChip').addEventListener('click', () => window.openPanelTab('layouts'));
-    addEventListener('keydown', e => {
-      if (e.key !== 'Escape') return;
-      if (g.classList.contains('show') && !document.querySelector('#modal.show')) { e.stopImmediatePropagation(); openGallery(false); }
-      else if (ap.classList.contains('show')) { e.stopImmediatePropagation(); showAcct(false); }
-    }, true);
-  })();
-</script>
+<script src="ui.js"></script>
 <script type="module" src="main.js"></script>
 </body>
 </html>

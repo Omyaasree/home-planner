@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { PLANS_EXTRA } from './plans.js';
+import { CATALOG, CAT_GROUPS, sizeOf, nameOf, symbol, FABRICS, PAINTS } from './catalog.js';
 
 /* ---------------------------------------------------------------
    Plan data — 1 unit = 1 foot. x → east (right), z → south (down)
@@ -99,11 +100,11 @@ for (const P of Object.values(PLANS)) for (const r of P.rooms) if (r.name && !r.
    the others are drawn above / below it. Switching floors reloads the page, keeping your view. */
 const LEVEL_H = 10;                                      // floor-to-floor height: 9.5 ft walls + slab
 const storeyName = i => ['Ground floor', 'First floor', 'Second floor', 'Third floor', 'Fourth floor'][i] || `Floor ${i}`;
-const GROUND = PLANS[localStorage.getItem('bhk-plan')] ? localStorage.getItem('bhk-plan') : 'video';
+const GROUND = Object.hasOwn(PLANS, localStorage.getItem('bhk-plan') || '') ? localStorage.getItem('bhk-plan') : 'video';
 const STOREYS = (() => {
   try {
     const s = JSON.parse(localStorage.getItem('bhk-storeys') || 'null');
-    if (Array.isArray(s) && s.length) return s.map((x, i) => ({ name: String(x?.name || storeyName(i)).slice(0, 40), ...(i ? { plan: PLANS[x?.plan] ? x.plan : 'blank' } : {}) }));
+    if (Array.isArray(s) && s.length) return s.map((x, i) => ({ name: String(x?.name || storeyName(i)).slice(0, 40), ...(i ? { plan: Object.hasOwn(PLANS, String(x?.plan)) ? x.plan : 'blank' } : {}) }));
   } catch {}
   return [{ name: storeyName(0) }];
 })();
@@ -138,7 +139,7 @@ function unionArea(rects) {
   }
   return a;
 }
-const toPiece = r => ({ id: r.id, name: r.name || '', r: [...r.r], floor: r.floor, ...(r.type && r.type !== 'duct' ? { type: r.type } : {}), ...(r.dir ? { dir: r.dir } : {}) });
+const toPiece = r => ({ id: r.id, name: r.defName ?? r.name ?? '', r: [...r.r], floor: r.floor, ...(r.type && r.type !== 'duct' ? { type: r.type } : {}), ...(r.dir ? { dir: r.dir } : {}) });
 function readFloors(k) {                                 // a storey's drawn floors, or null = its plan's rooms
   try {
     const f = JSON.parse(localStorage.getItem(keyOf(k, 'floors')) || 'null');
@@ -178,7 +179,7 @@ function cutRects(a, holes) {
 const ROOMS = !storedFloors ? PLAN_ROOMS : [
   ...storedFloors.map(p => {
     const o = PLAN_ROOMS.find(r => r.id && r.id === p.id);
-    const r = { id: p.id || `f${Math.random().toString(36).slice(2, 7)}`, name: String(p.name || ''), r: p.r.map(Number), floor: p.floor || 'tile',
+    const r = { id: /^[\w-]{1,40}$/.test(p.id || '') ? p.id : `f${Math.random().toString(36).slice(2, 7)}`, name: String(p.name || ''), r: p.r.map(Number), floor: p.floor || 'tile',
       ...(['balcony', 'hall', 'stairs'].includes(p.type) ? { type: p.type } : {}), ...(p.type === 'stairs' ? { dir: 'nsew'.includes(p.dir) && p.dir ? p.dir : 'n' } : {}),
       ...(o ? { note: o.note, sides: o.sides } : {}) };
     if (o && o.dims && o.r.join() === r.r.join()) { r.dims = o.dims; r.area = o.area; }
@@ -396,7 +397,7 @@ function floorSlab(group, r, rect, i) {
     t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
   }
   const top = new THREE.MeshStandardMaterial({ map: floorTex[key].clone(), roughness: ['tile', 'kitchen'].includes(key) ? 0.45 : 0.8, emissive: 0xe8822a, emissiveIntensity: 0,
-    polygonOffset: i > 0, polygonOffsetFactor: -i * 0.6, polygonOffsetUnits: -i * 2 });
+ });
   top.map.needsUpdate = true;
   const m = new THREE.Mesh(slabGeo, [slabSide, slabSide, top, slabSide, slabSide, slabSide]);
   m.receiveShadow = true; m.castShadow = group !== floorGroup;
@@ -442,10 +443,11 @@ function buildFloors(list) {
   for (const m of floorMeshes) { m.material[2].map.dispose(); m.material[2].dispose(); floorGroup.remove(m); }
   floorMeshes.length = 0;
   stairGroup.traverse(o => o.geometry && o.geometry.dispose()); stairGroup.clear();
-  const holes = HOLES.map(h => h.r);
-  list.filter(r => r.type !== 'duct').forEach((r, i) => {
-    const mats = [];
-    for (const rect of cutRects(r.r, holes)) { const m = floorSlab(floorGroup, r, holes.length ? rect : null, i); floorMeshes.push(m); mats.push(m.material[2]); }
+  const holes = HOLES.map(h => h.r), pieces = list.filter(r => r.type !== 'duct');
+  pieces.forEach((r, i) => {
+    const mats = [], cut = [...holes, ...pieces.slice(i + 1).map(o => o.r)];      // later pieces lie on top of earlier ones
+    const rects = cutRects(r.r, cut), whole = rects.length === 1 && rects[0].join() === r.r.join();
+    for (const rect of rects) { const m = floorSlab(floorGroup, r, whole ? null : rect, i); floorMeshes.push(m); mats.push(m.material[2]); }
     // hover highlight lights up every part of a piece that a stairwell split
     r.topMat = mats.length === 1 ? mats[0] : { set emissiveIntensity(v) { for (const m of mats) m.emissiveIntensity = v; }, get emissiveIntensity() { return mats[0]?.emissiveIntensity || 0; } };
     if (r.type === 'stairs') stairMeshes(stairGroup, { r: r.r, dir: r.dir || 'n' }, liveStairMats);
@@ -728,6 +730,7 @@ function addDoorLeaf(w, H) {
 }
 function setShowDoors(on) {
   showDoors = on; doorGroup.visible = on;
+  for (const g of storeyGroups) g?.traverse(o => { if (o.userData.doorLeaf) o.visible = on; });
   localStorage.setItem('bhk-doors', on ? 'shown' : 'hidden');
   document.getElementById('tDoors')?.classList.toggle('on', on);
 }
@@ -775,7 +778,7 @@ function buildWallsInto(C) {
     const ux = dx / L, uz = dz / L;
     const sel = edit.editing && w.id === edit.selId, hov = edit.editing && w.id === edit.hoverId && !sel;
     const solid = sel ? selMat : hov ? hovMat : null;
-    const mats = solid || wallMats;
+    const mats = solid || C.mats || wallMats;
     const T = w.t || WALL_T;
     const e1 = extendAt(w, w.x1, w.z1, dx, dz, L) * T / 2, e2 = extendAt(w, w.x2, w.z2, dx, dz, L) * T / 2;
     // ext=true: the solid body, stretched into corners; ext=false: exact span (glass, lintels)
@@ -812,9 +815,9 @@ function buildWallsInto(C) {
       const th = part(0, 0.06, solid || doorMat, false);           // threshold
       if (th) th.castShadow = false;
       if (!edit.editing && C.live) addDoorLeaf(w, H);
-      else if (!C.live && H > 3) { const lf = box(wallGroup, L - 0.16, Math.min(DOOR_H, H) - 0.12, 0.14, mx, 0.06 + (Math.min(DOOR_H, H) - 0.12) / 2, mz, doorLeafMat, { rotY }); lf.visible = showDoors; }
+      else if (!C.live && H > 3) { const lf = box(wallGroup, L - 0.16, Math.min(DOOR_H, H) - 0.12, 0.14, mx, 0.06 + (Math.min(DOOR_H, H) - 0.12) / 2, mz, doorLeafMat, { rotY }); lf.visible = showDoors; lf.userData.doorLeaf = true; }
       if (edit.editing) {                                          // clickable ghost in edit mode
-        const gh = part(0.06, Math.min(H, DOOR_H), solid ? selMat : doorGhost, false, T * 0.6);
+        const gh = part(0.06, Math.min(H, DOOR_H), solid || doorGhost, false, T * 0.6);
         if (gh) { gh.castShadow = false; gh.renderOrder = 2; }
       }
     } else if (w.type === 'slider') {                                // full-height glass sliding door
@@ -1186,6 +1189,80 @@ function furnishVideo() {
 const FURNISH_KIT = { THREE, grp, item, box, cyl, mat, bed, wardrobe, glassWardrobe, plant, chair, rug, wc, basin, shower, ledge, fixtureMat, F };
 PLANS[PLAN].furnish(FURNISH_KIT);
 
+/* ---------------- added pieces & colours ----------------
+   Saved furniture = the plan's own pieces, then the ones you added: { t, v } from the catalog or
+   { src } = a copy of one of the plan's pieces. Colours: { index: hex } on the piece's main material. */
+const colorInfo = new WeakMap();                       // piece → { orig, mat, hex }
+const mainOf = new WeakMap();                          // catalog piece → the material its colour changes
+const _sz = new THREE.Vector3();
+function pickMain(g) {
+  if (mainOf.has(g)) return mainOf.get(g);
+  const vol = new Map();
+  g.traverse(o => {
+    if (!o.isMesh || Array.isArray(o.material) || o.material.transparent) return;
+    if (furnFixtures.some(f => f.mat === o.material) || (o.material.emissive?.getHex() && o.material.emissiveIntensity > 0)) return;   // lamps & screens
+    if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+    o.geometry.boundingBox.getSize(_sz);
+    const v = Math.max(_sz.x, 0.05) * Math.max(_sz.y, 0.05) * Math.max(_sz.z, 0.05) * Math.abs(o.scale.x * o.scale.y * o.scale.z);
+    vol.set(o.material, (vol.get(o.material) || 0) + v);
+  });
+  let best = null, bv = -1;
+  for (const [m, v] of vol) if (v > bv) { best = m; bv = v; }
+  return best;
+}
+function setColor(g, hex) {
+  let ci = colorInfo.get(g);
+  if (hex == null) {
+    if (!ci) return;
+    g.traverse(o => { if (o.material === ci.mat) o.material = ci.orig; });
+    ci.mat.dispose(); colorInfo.delete(g); return;
+  }
+  if (!ci) {
+    const orig = pickMain(g); if (!orig) return;
+    ci = { orig, mat: orig.clone() }; colorInfo.set(g, ci);
+    g.traverse(o => { if (o.material === orig) o.material = ci.mat; });
+  }
+  ci.mat.color.setHex(hex); ci.hex = hex;
+}
+const colorOf = g => colorInfo.get(g)?.hex ?? null;
+// a copy of one of the plan's pieces (shares its shapes; lamps get their own glow, cutaway squashing undone)
+function cloneItem(src, live) {
+  const g = src.clone(true);
+  g.userData = src.userData.noCut ? { noCut: true } : {};
+  const a = [], b = []; src.traverse(o => a.push(o)); g.traverse(o => b.push(o));
+  const cm = live ? cutMeta : null, ci = colorInfo.get(src);
+  a.forEach((o, i) => {
+    const m = cm?.find(c => c.o === o);
+    if (m) { b[i].scale.y = m.sy; b[i].position.y = m.y; b[i].visible = true; }
+    if (!o.isMesh) return;
+    if (ci && o.material === ci.mat) b[i].material = ci.orig;
+    const f = furnFixtures.find(f => f.mat === o.material);
+    if (f) b[i].material = fixtureMat(f.kind, g, f.mat.color.getHex(), f.mat.emissive.getHex());
+  });
+  return g;
+}
+// build one added piece; it joins the live list, or the storey being drawn (sink)
+function buildExtra(desc, sink) {
+  let g = null;
+  const c = Object.hasOwn(CATALOG, String(desc.t)) ? CATALOG[desc.t] : null;
+  if (c) {
+    const v = c.sizes[desc.v] ? desc.v : c.def;
+    g = c.build(FURNISH_KIT, v, c.sizes[v]);
+    if (g.userData.main) { mainOf.set(g, g.userData.main); delete g.userData.main; }
+  } else if (desc.src != null) {
+    const list = sink ? sink.items : items, src = list[desc.src];
+    if (src && !src.userData.add) { g = cloneItem(src, !sink); addItem(g, src.userData.item.name); }
+  }
+  if (!g) g = grp(0, 0, 0, 'Missing piece');
+  g.userData.add = { ...desc };
+  if (!sink) cutAdd(g);
+  return g;
+}
+const fitsSaved = (d, list, n) => Array.isArray(d?.names) && Array.isArray(d.s) && d.s.length === d.names.length
+  && d.names.length === n + (d.add?.length || 0)
+  && d.names.slice(0, n).join('|') === list.slice(0, n).map(o => o.userData.item.name).join('|');
+const DEFAULT_PAINT = 0xf4efe8;
+
 /* ---------------- the other storeys ----------------
    Still copies of the floors above and below the one you're on: floors (with stairwells), walls, doors
    (closed) and furniture where it was left. A storey below gets a roof wherever the one above doesn't cover it. */
@@ -1196,20 +1273,24 @@ function buildStorey(k) {
   const g = new THREE.Group(); g.position.y = (k - LEVEL) * LEVEL_H; g.userData.level = k; scene.add(g);
   const P = PLANS[planOf(k)], pieces = piecesOf(k), holes = stairsOf(k - 1).map(s => s.r);
   pieces.forEach((p, i) => {
-    for (const rect of cutRects(p.r, holes)) floorSlab(g, p, rect, i);
+    for (const rect of cutRects(p.r, [...holes, ...pieces.slice(i + 1).map(o => o.r)])) floorSlab(g, p, rect, i);
     if (p.type === 'stairs') stairMeshes(g, { r: p.r, dir: 'nsew'.includes(p.dir) && p.dir ? p.dir : 'n' });
   });
   const list = loadWalls(keyOf(k, 'walls')) || generateWalls(P.rooms);
-  buildWallsInto({ group: g, list, H: FULL_H, ducts: P.rooms.filter(r => r.type === 'duct'), live: false });
+  let d = null; try { d = JSON.parse(localStorage.getItem(keyOf(k, 'furn')) || 'null'); } catch {}
+  const pm = wallMat.clone(); pm.color.setHex(d?.paint ?? DEFAULT_PAINT);
+  buildWallsInto({ group: g, list, H: FULL_H, ducts: P.rooms.filter(r => r.type === 'duct'), live: false, mats: [pm, pm, capMat, pm, pm, pm] });
   const sink = { group: g, items: [] };
   itemSink = sink;
-  try { P.furnish(FURNISH_KIT); } catch (e) { console.warn('storey furniture', k, e); } finally { itemSink = null; }
   try {
-    const d = JSON.parse(localStorage.getItem(keyOf(k, 'furn')) || 'null');
-    if (d && d.names?.join('|') === sink.items.map(o => o.userData.item.name).join('|'))
+    P.furnish(FURNISH_KIT);
+    const n = sink.items.length;
+    if (fitsSaved(d, sink.items, n)) {
+      for (const a of d.add || []) buildExtra(a, sink);
       d.s.forEach(([x, z, r, del], i) => { const o = sink.items[i]; if (o) { o.position.x = x; o.position.z = z; o.rotation.y = r; o.visible = !del; } });
-    else if (d?.stored === 'all') sink.items.forEach(o => (o.visible = false));
-  } catch {}
+      for (const [i, hex] of Object.entries(d.col || {})) if (sink.items[i]) setColor(sink.items[i], hex);
+    } else if (d?.stored === 'all') sink.items.forEach(o => (o.visible = false));
+  } catch (e) { console.warn('storey furniture', k, e); } finally { itemSink = null; }
   if (k < LEVEL) {                                       // roof (a terrace where the floor above doesn't reach)
     const up = stairsOf(k).map(s => s.r);
     for (const p of pieces) if (p.type !== 'balcony') for (const [x0, z0, x1, z1] of cutRects(p.r, up))
@@ -1225,6 +1306,18 @@ function updateStoreyVis() {
 /* Cutaway: tall furniture is shortened to the cut height (solid, with a real top)
    instead of being sliced open. */
 let cutMeta = null;
+function cutAdd(g) {                                   // a piece added after the cutaway was set up
+  if (!cutMeta) return;
+  g.updateMatrixWorld(true);
+  g.traverse(o => {
+    if (!o.isMesh) return;
+    for (let p = o; p && p !== furn; p = p.parent) if (p.userData.noCut) return;
+    const b = new THREE.Box3().setFromObject(o);
+    cutMeta.push({ o, wb: b.min.y, wt: b.max.y, y: o.position.y, sy: o.scale.y, tilt: o.rotation.x !== 0 || o.rotation.z !== 0 });
+  });
+  applyCut(wallH);
+}
+function cutDrop(g) { if (cutMeta) cutMeta = cutMeta.filter(m => { for (let p = m.o; p; p = p.parent) if (p === g) return false; return true; }); }
 function applyCut(h) {
   if (!cutMeta) {
     cutMeta = [];
@@ -1302,7 +1395,7 @@ function renameRoom(r, name) {
   paintRoom(r);
   lastRoom = undefined;                                         // refresh the walk-through room banner
   if (dashReady) {                                             // furniture dashboard shows room names
-    items.forEach((g, i) => { itemRoom[i] = roomAt(furnHome[i].x, furnHome[i].z)?.name || 'Outside'; });
+    furnHome.forEach((h, i) => { itemRoom[i] = roomAt(h.x, h.z)?.name || 'Outside'; });
     if (dashEl.classList.contains('show')) renderDash();
   }
 }
@@ -1329,7 +1422,7 @@ for (const r of listed) {
   listEl.appendChild(li);
 }
 document.getElementById('roomTotal').textContent = `· Σ ${Math.round(total).toLocaleString()} sq.ft`;
-document.getElementById('roomReset').onclick = () => { for (const r of ROOMS) { r.name = r.defName; } saveNames(); for (const r of ROOMS) paintRoom(r); renameRoom(listed[0], listed[0].defName); };
+document.getElementById('roomReset').onclick = () => { for (const r of ROOMS) { r.name = r.defName; } saveNames(); for (const r of ROOMS) paintRoom(r); if (listed[0]) renameRoom(listed[0], listed[0].defName); else lastRoom = undefined; };
 
 let hlRoom = null;
 function highlight(r) {
@@ -1371,6 +1464,7 @@ function setWallH(h) {
   document.querySelectorAll('#walls button').forEach(b => b.classList.toggle('on', +b.dataset.h === h));
 }
 function setMode(m) {
+  if (m === mode && m === 'walk') return;                 // already walking: keep your spot and wall height
   const prev = mode; mode = m;
   updateStoreyVis();
   document.querySelectorAll('#views button').forEach(b => b.classList.toggle('on', b.dataset.view === m));
@@ -1411,7 +1505,11 @@ function setMode(m) {
 document.querySelectorAll('#views button').forEach(b => b.onclick = () => setMode(b.dataset.view));
 document.querySelectorAll('#walls button').forEach(b => b.onclick = () => { if (mode === 'walk') setMode('3d'); setWallH(+b.dataset.h); });
 document.getElementById('tLabels').onclick = e => { showLabels = !showLabels; e.target.classList.toggle('on', showLabels); };
-document.getElementById('tFurn').onclick = e => { furn.visible = !furn.visible; e.target.classList.toggle('on', furn.visible); };
+document.getElementById('tFurn').onclick = e => {
+  furn.visible = !furn.visible; e.target.classList.toggle('on', furn.visible);
+  if (mode === 'walk') walk.obstacles = walkObstacles();
+  if (lightsReady) applyRoomLights();
+};
 
 /* walk-through zoom: scroll / pinch, + and − keys, or the slider in the help bar (0 resets) */
 const zoomInput = document.getElementById('walkZoom'), zoomVal = document.getElementById('walkZoomVal');
@@ -1449,17 +1547,18 @@ addEventListener('keydown', e => {
   if (typing()) return;
   const k = e.key.toLowerCase();
   if (k === 'escape' && mode === 'walk') { setMode('3d'); return; }
-  if (mode !== 'walk' && k.startsWith('arrow') && !edit.editing && !fm.on && !e.metaKey && !e.ctrlKey && !e.altKey) {
+  if (mode !== 'walk' && k.startsWith('arrow') && !edit.editing && !fm.on && !floorEd?.isEditing() && !editor?.isEditing() && !e.metaKey && !e.ctrlKey && !e.altKey) {
     e.preventDefault();
     setMode('walk');
   }
-  if (mode === 'walk' && WALK_KEYS.has(k)) { walk.keys.add(k); if (k.startsWith('arrow')) e.preventDefault(); }
+  if (mode === 'walk' && WALK_KEYS.has(k) && !e.metaKey && !e.ctrlKey) { walk.keys.add(k); if (k.startsWith('arrow')) e.preventDefault(); }
   if (mode === 'walk' && k === 'm') walkMap.classList.toggle('big');
   if (mode === 'walk' && (k === '+' || k === '=')) setWalkZoom(walk.zoom * 1.15);
   if (mode === 'walk' && (k === '-' || k === '_')) setWalkZoom(walk.zoom / 1.15);
   if (mode === 'walk' && k === '0') setWalkZoom(1);
 });
-addEventListener('keyup', e => walk.keys.delete(e.key.toLowerCase()));
+// (macOS sends no key-up for keys released while ⌘ is down, and Alt changes the letter: clear them all then)
+addEventListener('keyup', e => { if (e.key === 'Meta' || e.key === 'Alt' || e.key === 'Control') walk.keys.clear(); else walk.keys.delete(e.key.toLowerCase()); });
 addEventListener('blur', () => walk.keys.clear());
 renderer.domElement.addEventListener('pointerdown', e => { if (mode === 'walk') { walk.drag = { x: e.clientX, y: e.clientY }; renderer.domElement.setPointerCapture(e.pointerId); } });
 renderer.domElement.addEventListener('pointerup', () => walk.drag = null);
@@ -1500,7 +1599,7 @@ const mapCtx = walkMap.getContext('2d');
 let mapXf = null;
 function drawMap() {
   const big = walkMap.classList.contains('big');
-  const W = big ? 420 : 210, dpr = devicePixelRatio || 1;
+  const W = Math.max(160, Math.min(big ? 420 : 210, innerWidth - 36)), dpr = devicePixelRatio || 1;
   const [bx0, bz0, bx1, bz1] = BBOX, pad = 1.5;
   const sc = (W - 16) / Math.max(bx1 - bx0 + pad * 2, bz1 - bz0 + pad * 2);
   const Hh = Math.round((bz1 - bz0 + pad * 2) * sc + 16);
@@ -1662,15 +1761,16 @@ const DIRS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 // so walking out of it heads down the plan (+z) = west. That makes the top of the plan EAST (90°),
 // the right side SOUTH and the left side NORTH.
 const PLAN_UP_BEARING = 90;
-let lastHeading = null;
+let lastHeading = null, dialAngle = 0;
 function updateCompass() {
   let h;   // heading in degrees, measured clockwise from the top of the plan (-z)
   if (mode === 'walk') h = -walk.yaw * 180 / Math.PI;
   else { const fx = controls.target.x - camera.position.x, fz = controls.target.z - camera.position.z; h = Math.atan2(fx, -fz) * 180 / Math.PI; }
   h = ((h + PLAN_UP_BEARING) % 360 + 360) % 360;   // → true compass bearing
   if (lastHeading !== null && Math.abs(h - lastHeading) < 0.2) return;
+  dialAngle += ((((-h - dialAngle) % 360) + 540) % 360) - 180;      // the shortest turn from where the dial is now
   lastHeading = h;
-  compassDial.style.transform = `rotate(${-h}deg)`;
+  compassDial.style.transform = `rotate(${dialAngle}deg)`;
   compassTxt.textContent = `${DIRS[Math.round(h / 45) % 8]} ${Math.round(h)}°`;
 }
 renderer.setAnimationLoop(() => {
@@ -1699,20 +1799,63 @@ const FURN_KEY = keyOf(LEVEL, 'furn');
 const fm = { on: false, sel: [], hover: null, drag: null, undo: [], box: null };
 const furnBtn = document.getElementById('furnBtn');
 const furnBar = document.getElementById('furnbar');
-const fName = document.getElementById('fName');
+const fName = document.getElementById('fName'), fSize = document.getElementById('fSize');
+const fVariant = document.getElementById('fVariant'), fColorBtn = document.getElementById('fColor'), fColors = document.getElementById('fColors');
+// 7′  ·  4′6″  ·  9″
+const fmtFt = ft => { const t = Math.round(Math.max(0, ft) * 12), f = Math.floor(t / 12), i = t % 12; return f ? (i ? `${f}′${i}″` : `${f}′`) : `${i}″`; };
 const furnHome = items.map(g => ({ x: g.position.x, z: g.position.z, r: g.rotation.y }));
-const snapState = () => items.map(g => [+g.position.x.toFixed(3), +g.position.z.toFixed(3), +g.rotation.y.toFixed(4), g.visible ? 0 : 1]);
+const BASE_N = items.length;                           // the plan's own pieces; added ones come after
+const extras = () => items.slice(BASE_N);
+const snapPos = () => items.map(g => [+g.position.x.toFixed(3), +g.position.z.toFixed(3), +g.rotation.y.toFixed(4), g.visible ? 0 : 1]);
+const colMap = () => { const o = {}; items.forEach((g, i) => { const c = colorOf(g); if (c != null) o[i] = c; }); return o; };
+const snapState = () => ({ s: snapPos(), add: extras().map(g => ({ ...g.userData.add })), col: colMap() });
+let paint = null;                                      // wall colour of this floor (null = warm white)
 function setState(st) {
-  st.forEach(([x, z, r, del], i) => { const g = items[i]; if (!g) return; g.position.x = x; g.position.z = z; g.rotation.y = r; g.visible = !del; });
-  fm.sel = fm.sel.filter(g => g.visible);
+  if (Array.isArray(st)) st = { s: st };
+  if (st.add) syncExtras(st.add);
+  if (st.col) items.forEach((g, i) => setColor(g, st.col[i] ?? null));
+  st.s.forEach(([x, z, r, del], i) => { const g = items[i]; if (!g) return; g.position.x = x; g.position.z = z; g.rotation.y = r; g.visible = !del; });
+  fm.sel = fm.sel.filter(g => g.visible && g.parent);
   refreshBoxes(); updateBar();
 }
-const saveFurn = () => localStorage.setItem(FURN_KEY, JSON.stringify({ names: items.map(g => g.userData.item.name), s: snapState() }));
-try {
-  const d = JSON.parse(localStorage.getItem(FURN_KEY));
-  if (d && d.names?.join('|') === items.map(g => g.userData.item.name).join('|')) setState(d.s);
-  else if (d?.stored === 'all') { items.forEach(g => (g.visible = false)); saveFurn(); }   // a copied floor: furniture starts in storage
-} catch {}
+const saveFurn = () => {
+  const st = snapState(), d = { names: items.map(g => g.userData.item.name), s: st.s };
+  if (st.add.length) d.add = st.add;
+  if (Object.keys(st.col).length) d.col = st.col;
+  if (paint != null) d.paint = paint;
+  localStorage.setItem(FURN_KEY, JSON.stringify(d));
+  if (lightsReady) applyRoomLights();                  // lamps that moved, were stored or came back
+};
+// take a piece out of the scene (it stays in `items` unless dropItem removes it)
+function detachItem(g) {
+  g.parent?.remove(g); cutDrop(g);
+  for (let i = furnFixtures.length - 1; i >= 0; i--) if (furnFixtures[i].item === g) furnFixtures.splice(i, 1);
+  if (fm.hover === g) fm.hover = null;
+  fm.sel = fm.sel.filter(x => x !== g);
+}
+function dropItem(g) {
+  detachItem(g);
+  const i = items.indexOf(g); if (i >= 0) items.splice(i, 1);
+  items.forEach((o, j) => (o.userData.item.idx = j));
+}
+// swap an added piece for another (a new size): same spot, turn, colour
+function replaceExtra(g, desc) {
+  const i = items.indexOf(g), col = colorOf(g);
+  const ng = buildExtra(desc);
+  items.pop(); items[i] = ng; ng.userData.item.idx = i;
+  ng.position.copy(g.position); ng.rotation.y = g.rotation.y; ng.visible = g.visible;
+  if (col != null) setColor(ng, col);
+  const wasSel = fm.sel.includes(g);
+  detachItem(g);
+  if (wasSel) fm.sel.push(ng);
+  return ng;
+}
+function syncExtras(target) {
+  const cur = extras(), same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  if (cur.length === target.length) { cur.forEach((g, i) => { if (!same(g.userData.add, target[i])) replaceExtra(g, target[i]); }); return; }
+  for (const g of cur) dropItem(g);
+  for (const d of target) buildExtra(d);
+}
 const pushUndo = () => { fm.undo.push(snapState()); if (fm.undo.length > 100) fm.undo.shift(); updateBar(); };
 
 // selection visuals: an outline + filled orange footprint for every selected piece
@@ -1739,15 +1882,30 @@ function refreshBoxes() {
   const h = fm.hover && !fm.sel.includes(fm.hover) ? fm.hover : null;
   hovBox.visible = !!(fm.on && h && h.visible);
   if (hovBox.visible) hovBox.setFromObject(h);
+  if (!fm.hoverOnly) updateMeasure();
 }
 function select(list) { fm.sel = (list || []).filter(Boolean); refreshBoxes(); updateBar(); }
 function toggleSel(g) { select(fm.sel.includes(g) ? fm.sel.filter(x => x !== g) : [...fm.sel, g]); }
 function updateBar() {
-  const n = fm.sel.length;
-  fName.textContent = n === 0 ? 'Click furniture to select · Shift-click to add more'
-    : n === 1 ? fm.sel[0].userData.item.name : `${n} pieces selected`;
+  const n = fm.sel.length, g = fm.sel[0];
+  fName.textContent = n === 0 ? 'Nothing selected' : n === 1 ? g.userData.item.name : `${n} pieces selected`;
+  let size = 'Click a piece to select it, or add one from the catalog';
+  if (n === 1) { const v = localSize(g); size = `${fmtFt(v.x)} wide × ${fmtFt(v.z)} deep × ${fmtFt(v.y)} high`; }
+  else if (n > 1) { const b = selBox(fm.sel); size = `${fmtFt(b[2] - b[0])} × ${fmtFt(b[3] - b[1])} together`; }
+  fSize.textContent = size;
   furnBar.querySelectorAll('[data-need-sel]').forEach(b => b.disabled = !n);
   document.getElementById('fUndo').disabled = !fm.undo.length;
+  // size choices for a catalog piece
+  const c = n === 1 && CATALOG[g.userData.add?.t], vs = c ? Object.keys(c.sizes) : [];
+  fVariant.hidden = vs.length < 2;
+  if (vs.length > 1) {
+    const cur = c.sizes[g.userData.add.v] ? String(g.userData.add.v) : String(c.def);
+    fVariant.innerHTML = vs.map(v => `<option value="${v}"${v === cur ? ' selected' : ''}>${esc(c.sizes[v].label)}</option>`).join('');
+  }
+  const col = n ? colorOf(g) : null;
+  fColorBtn.querySelector('i').style.background = col != null ? '#' + col.toString(16).padStart(6, '0') : '';
+  if (!n) fColors.hidden = true;
+  if (!fColors.hidden) renderColors();
   if (dashReady) renderDash();
 }
 
@@ -1799,7 +1957,10 @@ function setFurnMode(on) {
     if (floorEd?.isEditing()) floorEd.exit(true);
     if (editor?.isEditing()) editor.exit();
     if (!furn.visible) { furn.visible = true; document.getElementById('tFurn').classList.add('on'); }
-  } else { fm.drag = null; fm.hover = null; endMarquee(); select([]); renderer.domElement.style.cursor = ''; }
+  } else {
+    if (fm.drag?.moved) saveFurn();                       // leaving mid-drag keeps where the piece got to
+    fm.drag = null; fm.hover = null; endMarquee(); select([]); renderer.domElement.style.cursor = ''; tip.style.display = 'none'; fColors.hidden = true;
+  }
   showDash(on);
   refreshBoxes(); updateBar();
 }
@@ -1810,11 +1971,208 @@ function undoFurn() { if (fm.undo.length) { setState(fm.undo.pop()); saveFurn();
 furnBar.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.rot) rotateSel(+b.dataset.rot);
+  else if (b.dataset.col !== undefined) colorSel(b.dataset.col === '' ? null : +b.dataset.col);
   else if (b.id === 'fDel') deleteSel();
-  else if (b.id === 'fAll') select(items.filter(g => g.visible));
+  else if (b.id === 'fDup') duplicateSel();
+  else if (b.id === 'fColor') { fColors.hidden = !fColors.hidden; if (!fColors.hidden) renderColors(); }
+  else if (b.id === 'fAdd') { showDash(true); setDashTab('add'); document.getElementById('catFind').focus(); }
+  else if (b.id === 'fMeasure') { measOn = !measOn; b.classList.toggle('on', measOn); localStorage.setItem('bhk-gaps', measOn ? '1' : '0'); updateMeasure(); }
   else if (b.id === 'fUndo') undoFurn();
-  else if (b.id === 'fReset') { pushUndo(); setState(furnHome.map(h => [h.x, h.z, h.r, 0])); saveFurn(); }
   else if (b.id === 'fDone') setFurnMode(false);
+});
+fVariant.addEventListener('change', () => {
+  const g = fm.sel[0], v = fVariant.value; if (!g?.userData.add?.t) return;
+  pushUndo();                                          // (redraws the bar, so read the choice first)
+  const ng = replaceExtra(g, { ...g.userData.add, v });
+  saveFurn(); select([ng]);
+});
+function renderColors() {
+  const cur = fm.sel.length ? colorOf(fm.sel[0]) : null;
+  fColors.innerHTML = `<div class="ft">Colour &amp; finish</div><div class="sw">${FABRICS.map(([n, c]) =>
+    `<button data-col="${c}" title="${n}" style="background:#${c.toString(16).padStart(6, '0')}" class="${c === cur ? 'on' : ''}"></button>`).join('')}</div>
+    <button data-col="" class="linkbtn">Original colour</button>`;
+}
+function colorSel(hex) {
+  if (!fm.sel.length) return;
+  pushUndo();
+  for (const g of fm.sel) setColor(g, hex);
+  saveFurn(); updateBar();
+}
+// the piece's own size, as if it weren't turned
+function localSize(g) {
+  const undo = [];
+  if (cutMeta) for (const m of cutMeta) {                // measure the real piece, not the cut-down one
+    let inG = false; for (let p = m.o; p; p = p.parent) if (p === g) { inG = true; break; }
+    if (inG) { undo.push([m.o, m.o.scale.y, m.o.position.y, m.o.visible]); m.o.scale.y = m.sy; m.o.position.y = m.y; m.o.visible = true; }
+  }
+  const r = g.rotation.y; g.rotation.y = 0; g.updateMatrixWorld(true);
+  _bb.setFromObject(g); const v = _bb.getSize(new THREE.Vector3());
+  g.rotation.y = r;
+  for (const [o, sy, y, vis] of undo) { o.scale.y = sy; o.position.y = y; o.visible = vis; }
+  g.updateMatrixWorld(true);
+  return v;
+}
+function selBox(list) {
+  const b = [1e9, 1e9, -1e9, -1e9];
+  for (const g of list) { _bb.setFromObject(g); b[0] = Math.min(b[0], _bb.min.x); b[1] = Math.min(b[1], _bb.min.z); b[2] = Math.max(b[2], _bb.max.x); b[3] = Math.max(b[3], _bb.max.z); }
+  return b;
+}
+// the plan axes closest to "away from me" and "to my right" on screen
+function viewAxes() {
+  const f = new THREE.Vector3(); camera.getWorldDirection(f);
+  const fw = Math.abs(f.x) > Math.abs(f.z) ? [Math.sign(f.x), 0] : [0, Math.sign(f.z)];
+  return { fw, rt: [-fw[1], fw[0]] };
+}
+// copies sit just to the right of the originals (as you look at them)
+function duplicateSel() {
+  if (!fm.sel.length) return;
+  pushUndo();
+  const b = selBox(fm.sel), { rt } = viewAxes();
+  const off = (rt[0] ? b[2] - b[0] : b[3] - b[1]) + 0.5;
+  const out = [];
+  for (const g of fm.sel) {
+    const ng = buildExtra(g.userData.add ? { ...g.userData.add } : { src: items.indexOf(g) });
+    ng.position.set(+(g.position.x + rt[0] * off).toFixed(3), g.position.y, +(g.position.z + rt[1] * off).toFixed(3));
+    ng.rotation.y = g.rotation.y;
+    const c = colorOf(g); if (c != null) setColor(ng, c);
+    out.push(ng);
+  }
+  saveFurn(); select(out); applyRoomLights();
+}
+// a new piece from the catalog: in the middle of the view (or where it was dropped), selected
+function addFromCatalog(t, v, at) {
+  pushUndo();
+  const g = buildExtra({ t, v: v ?? CATALOG[t].def });
+  let p = at;
+  if (!p) {
+    p = controls.target.clone();
+    p.x = Math.min(Math.max(p.x, BBOX[0] + 1), BBOX[2] - 1); p.z = Math.min(Math.max(p.z, BBOX[1] + 1), BBOX[3] - 1);
+  }
+  g.position.set(Math.round(p.x * 4) / 4, 0, Math.round(p.z * 4) / 4);
+  if (!at) freeSpot(g);
+  saveFurn(); select([g]); applyRoomLights();
+  return g;
+}
+// move a new piece to the nearest bit of floor where it doesn't run into walls or furniture
+// (rugs only avoid walls: they go under things)
+function freeSpot(g) {
+  const isRug = /rug/i.test(g.userData.item.name);
+  const obs = obstacleBoxes(!isRug, new Set([g])), b0 = selBox([g]), x = g.position.x, z = g.position.z;
+  const hits = (dx, dz) => obs.some(o => b0[0] + dx < o[2] - 0.05 && b0[2] + dx > o[0] + 0.05 && b0[1] + dz < o[3] - 0.05 && b0[3] + dz > o[1] + 0.05)
+    || b0[0] + dx < BBOX[0] || b0[2] + dx > BBOX[2] || b0[1] + dz < BBOX[1] || b0[3] + dz > BBOX[3];
+  for (let r = 0; r <= 16; r += 0.5) {
+    const n = Math.max(1, Math.round(r * 4));
+    for (let i = 0; i < n; i++) {
+      const a = i / n * Math.PI * 2, dx = Math.round(Math.cos(a) * r * 4) / 4, dz = Math.round(Math.sin(a) * r * 4) / 4;
+      if (!hits(dx, dz)) { g.position.x = x + dx; g.position.z = z + dz; return; }
+    }
+  }
+}
+let lastNudge = 0;
+function nudgeSel(key, e) {
+  const { fw, rt } = viewAxes(), st = e.shiftKey ? 1 : e.altKey ? 1 / 12 : 0.25;
+  const [ux, uz] = key === 'arrowup' ? fw : key === 'arrowdown' ? [-fw[0], -fw[1]] : key === 'arrowright' ? rt : [-rt[0], -rt[1]];
+  if (performance.now() - lastNudge > 800) pushUndo();
+  lastNudge = performance.now();
+  for (const g of fm.sel) { g.position.x = +(g.position.x + ux * st).toFixed(3); g.position.z = +(g.position.z + uz * st).toFixed(3); }
+  refreshBoxes(); saveFurn(); updateBar();
+}
+
+/* ---------------- gaps & wall snapping ----------------
+   A designer's tape measure: while pieces are selected, the clear distance to the nearest wall or
+   piece on each side. Walkways want about 3′ (2′6″ at the least). Dragging near a wall snaps flush. */
+function obstacleBoxes(withFurn, skip = new Set()) {
+  const out = [];
+  for (const w of walls) {
+    if (w.type === 'door') continue;                     // a doorway is a way through
+    const t = (w.t || WALL_T) / 2, horiz = Math.abs(w.z2 - w.z1) < Math.abs(w.x2 - w.x1);
+    out.push(horiz ? [Math.min(w.x1, w.x2), Math.min(w.z1, w.z2) - t, Math.max(w.x1, w.x2), Math.max(w.z1, w.z2) + t, 1]
+      : [Math.min(w.x1, w.x2) - t, Math.min(w.z1, w.z2), Math.max(w.x1, w.x2) + t, Math.max(w.z1, w.z2), 1]);
+  }
+  for (const r of ROOMS) if (r.type === 'duct') out.push([...r.r, 1]);
+  if (withFurn && furn.visible) for (const g of items) {
+    if (!g.visible || !g.parent || skip.has(g) || /rug|pendant|acoustic/i.test(g.userData.item.name)) continue;
+    _bb.setFromObject(g);
+    if (_bb.isEmpty() || _bb.min.y > 3 || _bb.max.y < 0.4) continue;   // ceiling and wall-hung things don't block the floor
+    out.push([_bb.min.x, _bb.min.z, _bb.max.x, _bb.max.z, 0]);
+  }
+  return out;
+}
+const SIDES = [['e', 1, 0], ['w', -1, 0], ['s', 0, 1], ['n', 0, -1]];
+function gapsAround(b, obs) {
+  const res = {}, put = (k, d, at) => { if (!res[k] || d < res[k].d) res[k] = { d: Math.max(0, d), at }; };
+  for (const o of obs) {
+    const oz = Math.min(b[3], o[3]) - Math.max(b[1], o[1]), ox = Math.min(b[2], o[2]) - Math.max(b[0], o[0]);
+    if (oz > 0.05) {
+      const at = (Math.max(b[1], o[1]) + Math.min(b[3], o[3])) / 2;
+      if (o[0] >= b[2] - 0.05) put('e', o[0] - b[2], at);
+      if (o[2] <= b[0] + 0.05) put('w', b[0] - o[2], at);
+    }
+    if (ox > 0.05) {
+      const at = (Math.max(b[0], o[0]) + Math.min(b[2], o[2])) / 2;
+      if (o[1] >= b[3] - 0.05) put('s', o[1] - b[3], at);
+      if (o[3] <= b[1] + 0.05) put('n', b[1] - o[3], at);
+    }
+  }
+  return res;
+}
+// the shift that brings box b flush with a wall it's within 7″ of
+function wallSnap(b, obs) {
+  let sx = 0, sz = 0, bx = 0.6, bz = 0.6;
+  for (const o of obs) {
+    const oz = Math.min(b[3], o[3]) - Math.max(b[1], o[1]), ox = Math.min(b[2], o[2]) - Math.max(b[0], o[0]);
+    if (oz > 0.3) {
+      const e = o[0] - b[2]; if (o[2] > b[2] && e > -0.45 && e < 0.6 && Math.abs(e) < bx) { bx = Math.abs(e); sx = e; }
+      const w = o[2] - b[0]; if (o[0] < b[0] && w < 0.45 && w > -0.6 && Math.abs(w) < bx) { bx = Math.abs(w); sx = w; }
+    }
+    if (ox > 0.3) {
+      const s = o[1] - b[3]; if (o[3] > b[3] && s > -0.45 && s < 0.6 && Math.abs(s) < bz) { bz = Math.abs(s); sz = s; }
+      const n = o[3] - b[1]; if (o[1] < b[1] && n < 0.45 && n > -0.6 && Math.abs(n) < bz) { bz = Math.abs(n); sz = n; }
+    }
+  }
+  return [sx, sz];
+}
+var measOn = localStorage.getItem('bhk-gaps') !== '0';
+const measLayer = document.getElementById('measure');
+const measGeo = new THREE.BufferGeometry();
+measGeo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(4 * 3 * 2 * 3), 3));
+const measLine = new THREE.LineSegments(measGeo, new THREE.LineBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true, opacity: 0.85 }));
+measLine.renderOrder = 22; measLine.frustumCulled = false; measLine.visible = false; scene.add(measLine);
+const measTags = SIDES.map(() => { const el = document.createElement('div'); el.className = 'mtag'; measLayer.appendChild(el); return el; });
+let measPts = [];
+function updateMeasure() {
+  measPts = [];
+  measTags.forEach(el => (el.style.display = 'none'));
+  const show = fm.on && measOn && fm.sel.length > 0 && !fm.box;
+  measLine.visible = show;
+  if (!show) return;
+  const b = selBox(fm.sel), gp = gapsAround(b, obstacleBoxes(true, new Set(fm.sel)));
+  const a = measGeo.attributes.position.array, y = 0.12;
+  let n = 0;
+  const seg = (x0, z0, x1, z1) => { a.set([x0, y, z0, x1, y, z1], n * 6); n++; };
+  SIDES.forEach(([k, ux, uz], i) => {
+    const g = gp[k]; if (!g || g.d < 0.1 || g.d > 24) return;
+    const x0 = ux > 0 ? b[2] : ux < 0 ? b[0] : g.at, z0 = uz > 0 ? b[3] : uz < 0 ? b[1] : g.at;
+    const x1 = x0 + ux * g.d, z1 = z0 + uz * g.d, px = uz * 0.25, pz = ux * 0.25;
+    seg(x0, z0, x1, z1); seg(x0 - px, z0 - pz, x0 + px, z0 + pz); seg(x1 - px, z1 - pz, x1 + px, z1 + pz);
+    const el = measTags[i], tight = g.d >= 0.5 && g.d < 2.5;
+    el.textContent = fmtFt(g.d);
+    el.classList.toggle('tight', tight);
+    el.title = tight ? 'Tight: a walkway wants about 3′ (2′6″ at the least)' : 'Clear gap';
+    measPts.push({ p: new THREE.Vector3((x0 + x1) / 2, y, (z0 + z1) / 2), el });
+  });
+  measGeo.setDrawRange(0, n * 2);
+  measGeo.attributes.position.needsUpdate = true;
+}
+frameCbs.push(() => {
+  if (!measPts.length) return;
+  const r = renderer.domElement.getBoundingClientRect();
+  for (const m of measPts) {
+    _v.copy(m.p).project(camera);
+    const vis = _v.z < 1;
+    m.el.style.display = vis ? 'block' : 'none';
+    if (vis) { m.el.style.left = r.left + (_v.x + 1) / 2 * r.width + 'px'; m.el.style.top = r.top + (1 - _v.y) / 2 * r.height + 'px'; }
+  }
 });
 
 // box-select: Shift-drag on empty floor draws a rectangle; everything inside joins the selection
@@ -1848,11 +2206,14 @@ app.addEventListener('pointerdown', e => {
   if (multiKey(e)) { toggleSel(g); if (!fm.sel.includes(g)) return; }
   else if (!fm.sel.includes(g)) select([g]);
   const p = groundPt(); if (!p) return;
-  fm.drag = { p0: p, start: fm.sel.map(x => [x, x.position.x, x.position.z]), before: snapState(), moved: false };
+  fm.drag = { p0: p, cx: e.clientX, cy: e.clientY, start: fm.sel.map(x => [x, x.position.x, x.position.z]), before: snapState(), moved: false, box: selBox(fm.sel), walls: obstacleBoxes(false) };
+  tip.style.display = 'none';
+  try { renderer.domElement.setPointerCapture(e.pointerId); } catch {}
   renderer.domElement.style.cursor = 'grabbing';
 }, { capture: true });
 addEventListener('pointermove', e => {
   if (!fm.on) return;
+  if ((fm.drag || fm.box) && e.buttons === 0) { endPointer(e); return; }   // the button came up outside the window
   if (fm.box) {
     const x0 = Math.min(fm.box.x, e.clientX), y0 = Math.min(fm.box.y, e.clientY);
     const x1 = Math.max(fm.box.x, e.clientX), y1 = Math.max(fm.box.y, e.clientY);
@@ -1862,10 +2223,15 @@ addEventListener('pointermove', e => {
     return;
   }
   if (fm.drag) {
+    if (!fm.drag.moved && Math.hypot(e.clientX - fm.drag.cx, e.clientY - fm.drag.cy) < 4) return;   // a click, not a drag
     setMouse(e);
     const p = groundPt(); if (!p) return;
     let dx = p.x - fm.drag.p0.x, dz = p.z - fm.drag.p0.z;
-    if (!e.altKey) { dx = Math.round(dx * 4) / 4; dz = Math.round(dz * 4) / 4; }
+    if (!e.altKey) {
+      dx = Math.round(dx * 4) / 4; dz = Math.round(dz * 4) / 4;
+      const b = fm.drag.box, [sx, sz] = wallSnap([b[0] + dx, b[1] + dz, b[2] + dx, b[3] + dz], fm.drag.walls);
+      dx = +(dx + sx).toFixed(3); dz = +(dz + sz).toFixed(3);
+    }
     const [g0, x00, z00] = fm.drag.start[0];
     if (x00 + dx === g0.position.x && z00 + dz === g0.position.z) return;
     if (!fm.drag.moved) { fm.undo.push(fm.drag.before); fm.drag.moved = true; }
@@ -1874,18 +2240,22 @@ addEventListener('pointermove', e => {
     dashEl.classList.toggle('drop', overDash(e));
     return;
   }
-  if (e.target !== renderer.domElement) return;
+  if (e.target !== renderer.domElement) {
+    tip.style.display = 'none';
+    if (fm.hover) { fm.hover = null; fm.hoverOnly = true; refreshBoxes(); fm.hoverOnly = false; }
+    return;
+  }
   const g = pickItem(e);
-  if (g !== fm.hover) { fm.hover = g; refreshBoxes(); }
+  if (g !== fm.hover) { fm.hover = g; fm.hoverOnly = true; refreshBoxes(); fm.hoverOnly = false; }
   renderer.domElement.style.cursor = g ? 'grab' : '';
   if (g) {
-    tip.innerHTML = `<b>${g.userData.item.name}</b><br>drag to move · Shift-click to add to selection · R to rotate · Delete stores it`;
+    tip.innerHTML = `<b>${esc(g.userData.item.name)}</b><br>drag to move · R rotate · ⌘D duplicate · Delete stores it`;
     tip.style.display = 'block'; tip.style.left = e.clientX + 14 + 'px'; tip.style.top = e.clientY + 14 + 'px';
   } else tip.style.display = 'none';
 });
 const overDash = e => !!document.elementFromPoint(e.clientX, e.clientY)?.closest('#dash');
-addEventListener('pointerup', e => {
-  if (fm.box) { endMarquee(); return; }
+function endPointer(e) {
+  if (fm.box) { endMarquee(); refreshBoxes(); return; }
   if (!fm.drag) return;
   dashEl.classList.remove('drop');
   if (fm.drag.moved && overDash(e)) {          // dropped on the dashboard: store, keep its old spot
@@ -1895,13 +2265,19 @@ addEventListener('pointerup', e => {
   if (fm.drag.moved) { saveFurn(); updateBar(); }
   fm.drag = null;
   renderer.domElement.style.cursor = fm.hover ? 'grab' : '';
-});
+}
+addEventListener('pointerup', endPointer);
+addEventListener('pointercancel', endPointer);
 addEventListener('keydown', e => {
   if (!fm.on || /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName)) return;
+  if (fm.drag || fm.box) return;                         // finish the drag first (it owns the undo step)
   const k = e.key.toLowerCase();
   if (k === 'r' && !e.metaKey && !e.ctrlKey) rotateSel(e.shiftKey ? -90 : 90);
+  else if (k === 'd' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); duplicateSel(); }
+  else if (k.startsWith('arrow') && fm.sel.length) { e.preventDefault(); nudgeSel(k, e); }
+  else if (k === 'm' && !e.metaKey && !e.ctrlKey) document.getElementById('fMeasure').click();
   else if (k === 'delete' || k === 'backspace') { e.preventDefault(); deleteSel(); }
-  else if (k === 'escape') { if (fm.sel.length) select([]); else setFurnMode(false); }
+  else if (k === 'escape') { if (!fColors.hidden) fColors.hidden = true; else if (fm.sel.length) select([]); else setFurnMode(false); }
   else if (k === 'a' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); select(items.filter(g => g.visible)); }
   else if (k === 'z' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); undoFurn(); }
 });
@@ -1923,8 +2299,9 @@ const FURN_CATS = [
 const catOf = name => FURN_CATS.find(c => c.re.test(name));
 const dashEl = document.getElementById('dash'), dashList = document.getElementById('dashList');
 const dashFind = document.getElementById('dashFind');
-const dashState = { show: 'stored', find: '', closed: new Set(JSON.parse(localStorage.getItem('bhk-dash-closed') || '[]')) };
-const itemRoom = items.map((g, i) => roomAt(furnHome[i].x, furnHome[i].z)?.name || 'Outside');
+const dashState = { tab: localStorage.getItem('bhk-dash-tab') || 'add', show: 'stored', find: '', cat: 'all', closed: new Set(JSON.parse(localStorage.getItem('bhk-dash-closed') || '[]')) };
+const itemRoom = furnHome.map(h => roomAt(h.x, h.z)?.name || 'Outside');
+const roomOf = i => i < BASE_N ? itemRoom[i] : roomAt(items[i].position.x, items[i].position.z)?.name || 'Outside';
 const MINE_KEY = FURN_KEY + '-mine';
 
 function showDash(on) {
@@ -1933,8 +2310,52 @@ function showDash(on) {
   fitView();
 }
 const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+function setDashTab(t) {
+  dashState.tab = t; localStorage.setItem('bhk-dash-tab', t);
+  dashEl.querySelectorAll('[data-dtab]').forEach(b => b.classList.toggle('on', b.dataset.dtab === t));
+  document.getElementById('dAddView').hidden = t !== 'add';
+  document.getElementById('dStoreView').hidden = t !== 'store';
+  renderDash();
+}
+/* the catalog: every piece in real sizes, a little plan symbol, and its size choices */
+const catList = document.getElementById('catList'), catFind = document.getElementById('catFind');
+function renderCatalog() {
+  const q = catFind.value.trim().toLowerCase();
+  document.querySelectorAll('#catGroups button').forEach(b => b.classList.toggle('on', b.dataset.cg === dashState.cat));
+  let html = '';
+  for (const grpDef of CAT_GROUPS) {
+    if (dashState.cat !== 'all' && dashState.cat !== grpDef.id && !q) continue;
+    const list = Object.entries(CATALOG).filter(([t, c]) => c.group === grpDef.id &&
+      (!q || c.label.toLowerCase().includes(q) || t.includes(q) || grpDef.name.toLowerCase().includes(q) || Object.values(c.sizes).some(z => z.label.toLowerCase().includes(q))));
+    if (!list.length) continue;
+    html += `<div class="cgh">${grpDef.name}</div>` + list.map(([t, c]) => {
+      const s = sizeOf(t, c.def), vs = Object.entries(c.sizes);
+      return `<div class="citem" draggable="true" data-t="${t}" title="Click to add ${esc(c.label.toLowerCase())} in the middle of your view, or drag it onto the floor">
+        <span class="csym">${symbol(t, c.def)}</span>
+        <span class="cnm"><b>${esc(c.label)}</b><small>${vs.length > 1 ? `${vs.length} sizes · ` : ''}${s.shape === 'round' || c.shape === 'round' ? `${fmtFt(s.w)} round` : `${fmtFt(s.w)} × ${fmtFt(s.d)}`}</small>
+        ${vs.length > 1 ? `<span class="csz">${vs.map(([v, z]) => `<button data-t="${t}" data-v="${v}" title="${esc(z.label)}">${esc(z.tag || z.label)}</button>`).join('')}</span>` : ''}</span>
+      </div>`;
+    }).join('');
+  }
+  catList.innerHTML = html || '<div class="empty">Nothing by that name. Try “sofa”, “rug” or “lamp”.</div>';
+}
+document.getElementById('catGroups').innerHTML = [['all', 'All'], ...CAT_GROUPS.map(g => [g.id, g.name.split(/[ ,]/)[0]])]
+  .map(([id, n]) => `<button data-cg="${id}">${n}</button>`).join('');
+document.getElementById('catGroups').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { dashState.cat = b.dataset.cg; renderCatalog(); } });
+catFind.addEventListener('input', renderCatalog);
+catList.addEventListener('click', e => {
+  const b = e.target.closest('button[data-v]'), card = e.target.closest('.citem'); if (!card) return;
+  addFromCatalog(card.dataset.t, b ? b.dataset.v : undefined);
+});
+catList.addEventListener('dragstart', e => {
+  const card = e.target.closest('.citem'); if (!card) return;
+  const b = e.target.closest('button[data-v]');
+  e.dataTransfer.setData('text/plain', `cat:${card.dataset.t}:${b ? b.dataset.v : ''}`);
+  e.dataTransfer.effectAllowed = 'copy';
+});
 function renderDash() {
   if (!dashEl.classList.contains('show')) return;
+  if (dashState.tab === 'add') { if (!catList.childElementCount) renderCatalog(); }
   const stored = items.filter(g => !g.visible).length;
   document.getElementById('dashSum').textContent = `${items.length - stored} in the home · ${stored} in storage`;
   dashEl.querySelectorAll('[data-show]').forEach(b => b.classList.toggle('on', b.dataset.show === dashState.show));
@@ -1947,15 +2368,16 @@ function renderDash() {
     const nStored = all.filter(({ g }) => !g.visible).length;
     const rows = all.filter(({ g, i }) =>
       (dashState.show === 'all' || (dashState.show === 'stored') === !g.visible) &&
-      (!q || g.userData.item.name.toLowerCase().includes(q) || itemRoom[i].toLowerCase().includes(q) || c.name.toLowerCase().includes(q)));
+      (!q || g.userData.item.name.toLowerCase().includes(q) || roomOf(i).toLowerCase().includes(q) || c.name.toLowerCase().includes(q)));
     if (q && !rows.length) continue;
     html += `<details class="dcat" data-cat="${c.id}" ${dashState.closed.has(c.id) ? '' : 'open'}><summary>${c.icon} ${c.name}
       <span class="n">${nStored}/${all.length} stored</span><span class="sp"></span>
       ${nStored ? `<button data-cact="place" data-cat="${c.id}" title="Put all of them back in the home">Place all</button>` : ''}
       ${nStored < all.length ? `<button data-cact="store" data-cat="${c.id}" title="Store all of them">Store all</button>` : ''}</summary>`;
     html += rows.length ? rows.map(({ g, i }) => `<div class="row${g.visible ? ' home' : ''}" draggable="true" data-i="${i}" title="Drag onto the floor to place it there">
-      <span class="ic">${c.icon}</span><span class="nm">${esc(g.userData.item.name)}<small>${esc(itemRoom[i])}${g.visible ? ' · in the home' : ''}</small></span>
-      ${g.visible ? `<button data-act="store" data-i="${i}">Store</button>` : `<button data-act="place" data-i="${i}">Place</button>`}</div>`).join('')
+      <span class="ic">${c.icon}</span><span class="nm">${esc(g.userData.item.name)}<small>${esc(roomOf(i))}${g.userData.add ? ' · added' : ''}${g.visible ? ' · in the home' : ''}</small></span>
+      ${g.visible ? `<button data-act="store" data-i="${i}">Store</button>` : `<button data-act="place" data-i="${i}">Place</button>`}
+      ${g.userData.add && !g.visible ? `<button data-act="remove" data-i="${i}" class="danger" title="Remove this added piece for good">✕</button>` : ''}</div>`).join('')
       : `<div class="empty">${dashState.show === 'stored' ? 'Nothing stored here' : 'None in the home'}</div>`;
     html += '</details>';
   }
@@ -1981,18 +2403,24 @@ dashEl.addEventListener('click', e => {
     b.dataset.cact === 'place' ? placeItems(list) : storeItems(list);
   } else if (b.dataset.act) {
     const g = items[+b.dataset.i];
-    b.dataset.act === 'place' ? placeItems([g]) : storeItems([g]);
+    if (b.dataset.act === 'remove') { pushUndo(); dropItem(g); saveFurn(); updateBar(); }
+    else b.dataset.act === 'place' ? placeItems([g]) : storeItems([g]);
   } else if (b.dataset.show) { dashState.show = b.dataset.show; renderDash(); }
+  else if (b.dataset.dtab) setDashTab(b.dataset.dtab);
   else if (b.id === 'dashClose') showDash(false);
-  else if (b.id === 'dDefault') { pushUndo(); setState(furnHome.map(h => [h.x, h.z, h.r, 0])); saveFurn(); }
+  else if (b.id === 'dDefault') {         // the plan's pieces back where they started; added ones go to storage
+    pushUndo();
+    setState([...furnHome.map(h => [h.x, h.z, h.r, 0]), ...extras().map(g => [g.position.x, g.position.z, g.rotation.y, 1])]);
+    saveFurn();
+  }
   else if (b.id === 'dStoreAll') storeItems(items.filter(g => g.visible));
   else if (b.id === 'dSaveMine') {
-    localStorage.setItem(MINE_KEY, JSON.stringify({ names: items.map(g => g.userData.item.name), s: snapState() }));
+    localStorage.setItem(MINE_KEY, JSON.stringify({ names: items.map(g => g.userData.item.name), ...snapState() }));
     b.textContent = '✓ Saved'; setTimeout(() => { b.textContent = '★ Save my layout'; }, 1400); renderDash();
   } else if (b.id === 'dLoadMine') {
     try {
       const d = JSON.parse(localStorage.getItem(MINE_KEY));
-      if (d && d.names.join('|') === items.map(g => g.userData.item.name).join('|')) { pushUndo(); setState(d.s); saveFurn(); }
+      if (fitsSaved(d, items, BASE_N)) { pushUndo(); setState({ add: [], col: {}, ...d }); saveFurn(); }
     } catch {}
   }
 });
@@ -2010,7 +2438,14 @@ dashList.addEventListener('dragstart', e => {
 });
 renderer.domElement.addEventListener('dragover', e => { if (fm.on) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; } });
 renderer.domElement.addEventListener('drop', e => {
-  const m = /^furn:(\d+)$/.exec(e.dataTransfer.getData('text/plain') || ''); if (!m) return;
+  const data = e.dataTransfer.getData('text/plain') || '';
+  const cm = /^cat:(\w+):(\w*)$/.exec(data);
+  if (cm && CATALOG[cm[1]]) {
+    e.preventDefault(); setMouse(e);
+    const p = groundPt(); if (p) addFromCatalog(cm[1], cm[2] || undefined, p);
+    return;
+  }
+  const m = /^furn:(\d+)$/.exec(data); if (!m) return;
   e.preventDefault();
   setMouse(e);
   const p = groundPt(); if (!p) return;
@@ -2020,9 +2455,35 @@ renderer.domElement.addEventListener('drop', e => {
 });
 document.getElementById('dashBtn').onclick = () => {
   if (!fm.on) setFurnMode(true);
-  else showDash(!dashEl.classList.contains('show'));
+  showDash(true); setDashTab('add');
   updateBar();
 };
+setDashTab(dashState.tab);
+document.getElementById('fMeasure').classList.toggle('on', measOn);
+
+/* ---------------- wall paint (per floor) ---------------- */
+const paintSw = document.getElementById('paintSw');
+function setPaint(hex, save = true) {
+  paint = hex === DEFAULT_PAINT ? null : hex;
+  wallMat.color.setHex(paint ?? DEFAULT_PAINT);
+  if (save) saveFurn();
+  renderPaint();
+}
+function renderPaint() {
+  const cur = paint ?? DEFAULT_PAINT;
+  paintSw.innerHTML = PAINTS.map(([n, c]) => `<button data-paint="${c}" title="${n}" style="background:#${c.toString(16).padStart(6, '0')}" class="${c === cur ? 'on' : ''}" aria-label="${n}"></button>`).join('');
+  document.getElementById('paintName').textContent = PAINTS.find(p => p[1] === cur)?.[0] || 'Custom';
+}
+paintSw.addEventListener('click', e => { const b = e.target.closest('[data-paint]'); if (b) setPaint(+b.dataset.paint); });
+
+// saved furniture for this floor: positions, added pieces, colours, wall paint
+try {
+  const d = JSON.parse(localStorage.getItem(FURN_KEY));
+  if (d?.paint != null) setPaint(d.paint, false);
+  if (fitsSaved(d, items, BASE_N)) setState(d);
+  else if (d?.stored === 'all') { items.forEach(g => (g.visible = false)); saveFurn(); }   // a copied floor: furniture starts in storage
+} catch (e) { console.warn('furniture restore', e); }
+renderPaint();
 var dashReady = true;
 
 updateBar();
@@ -2037,14 +2498,15 @@ if (PLANS[PLAN].title || LEVEL) {
   const inside = unionArea(ROOMS.filter(r => r.dims && r.type !== 'balcony').map(r => r.r));
   const out = unionArea(ROOMS.filter(r => r.dims && r.type === 'balcony').map(r => r.r));
   document.getElementById('areaTable').innerHTML = (P.sba ? `<tr><td>Super Built-up (video)</td><td>${P.sba}</td></tr>` : '')
-    + `<tr><td>${PLAN === 'blank' ? 'Floor area' : storedFloors ? 'Floor area' : 'Carpet area (rooms)'}</td><td>~${Math.round(P.sba ? total : inside).toLocaleString()} sq.ft</td></tr>`
+    + `<tr><td>${PLAN === 'blank' ? 'Floor area' : storedFloors ? 'Floor area' : 'Carpet area (rooms)'}</td><td>~${Math.round(inside).toLocaleString()} sq.ft</td></tr>`
     + (out ? `<tr><td>Balcony / terrace</td><td>~${Math.round(out)} sq.ft</td></tr>` : '');
 }
 
 /* ---------------- light switches (walk-through) ---------------- */
 const LIGHTS_KEY = `bhk-lights-${PLAN}${SUF(LEVEL)}`;
-var lightSt = {};
+var lightSt = {}, lightsReady = false;
 try { lightSt = JSON.parse(localStorage.getItem(LIGHTS_KEY) || '{}') || {}; } catch {}
+if (typeof lightSt !== 'object' || Array.isArray(lightSt)) lightSt = {};
 const DEFAULT_ON = { ceiling: true, cove: false, lamp: true, pendant: true, mirror: true, wall: true };
 const isOn = (id, k) => lightSt[id]?.[k] ?? (k === 'cove' ? /living|dining|drawing/.test(id) : DEFAULT_ON[k]);
 function setSwitch(id, k, on) { (lightSt[id] ||= {})[k] = on; localStorage.setItem(LIGHTS_KEY, JSON.stringify(lightSt)); applyRoomLights(); renderLights(); }
@@ -2081,7 +2543,7 @@ function renderLights() {
     const ks = kindsIn(lr), id = lr.r.id, any = ks.some(k => isOn(id, k));
     return `<div class="lroom ${lr.r === here ? 'here' : ''}" data-id="${id}">
       <div class="lrh"><span class="lrn">${escH(lr.r.name)}${lr.r === here ? '<small>you are here</small>' : ''}</span>
-        <button class="sw ${any ? 'on' : ''}" data-all title="All lights in this room"><i></i></button></div>
+        <button class="lsw ${any ? 'on' : ''}" data-all title="All lights in this room" aria-label="All lights in this room" aria-pressed="${any}"><i></i></button></div>
       <div class="lks">${ks.map(k => `<button class="lk ${isOn(id, k) ? 'on' : ''}" data-k="${k}" title="${LIGHT_KINDS[k].name}">
         <span class="ic">${LIGHT_KINDS[k].icon}</span>${LIGHT_KINDS[k].name}</button>`).join('')}</div></div>`;
   }).join('');
@@ -2128,6 +2590,8 @@ frameCbs.push(dt => {
     sw.rotation.y = -u.side * o * THREE.MathUtils.degToRad(95);
   }
 });
+
+lightsReady = true;
 
 /* ---------------- sun simulator UI ---------------- */
 const sunArc = document.getElementById('sunArc'), sunDot = document.getElementById('sunDot');
@@ -2227,14 +2691,16 @@ function ask({ title, msg = '', input = null, buttons }) {
       box.appendChild(el);
     }
     const key = e => {
-      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(null); }
-      else if (e.key === 'Enter' && input != null) { e.preventDefault(); e.stopPropagation(); if (mInput.value.trim()) close('ok'); }
-      else if (document.activeElement === mInput) e.stopPropagation();
+      e.stopPropagation();                             // nothing behind the dialog (furniture, editors, walking) sees the keys
+      if (e.key === 'Escape') { e.preventDefault(); close(null); }
+      else if (e.key === 'Enter' && input != null) { e.preventDefault(); if (mInput.value.trim()) close('ok'); }
     };
     addEventListener('keydown', key, true);
     modalEl.onclick = e => { if (e.target === modalEl) close(null); };
     modalEl.classList.add('show');
-    setTimeout(() => (input != null ? (mInput.focus(), mInput.select()) : box.lastChild?.focus()), 30);
+    // a dialog with a destructive choice starts on the safe one (Cancel), so a stray Enter can't delete anything
+    const safe = buttons.some(b => /danger/.test(b.cls || '')) ? [...box.children].find((el, i) => buttons[i].value == null) : null;
+    setTimeout(() => (input != null ? (mInput.focus(), mInput.select()) : (safe || box.lastChild)?.focus()), 30);
   });
 }
 
@@ -2243,7 +2709,7 @@ function ask({ title, msg = '', input = null, buttons }) {
    picture. The layout you have open saves itself as you work; opening another one swaps it in. */
 const LAYOUTS_KEY = 'bhk-layouts-v1', ACTIVE_KEY = 'bhk-active-layout', DIRTY_KEY = 'bhk-dirty';
 const PLAN_NAME = Object.fromEntries(Object.entries(PLANS).map(([k, P]) => [k, P.name]));
-const PROJECTS_KEY = 'bhk-projects-v1', PROJ_ACTIVE = 'bhk-project-active';
+const PROJECTS_KEY = 'bhk-projects-v1', PROJ_ACTIVE = 'bhk-project-active', DEL_KEY = 'bhk-cloud-deletes';
 /* Layouts and projects live in IndexedDB (the browser's big database: hundreds of MB instead of ~5 MB).
    Only the small working copy and settings stay in localStorage. One key-value store: 'layouts', 'projects'. */
 const idb = (() => {
@@ -2286,25 +2752,31 @@ const boot = await (async () => {
 const persist = (k, v) => {
   if (idbOk) return idb.set(k, v);
   try { localStorage.setItem(k === 'layouts' ? LAYOUTS_KEY : PROJECTS_KEY, JSON.stringify(v)); }
-  catch { saveStateEl.textContent = 'storage full!'; }
+  catch (e) { saveStateEl.textContent = 'storage full!'; return Promise.reject(e); }
   return Promise.resolve();
 };
+const persistQuiet = (k, v) => { persist(k, v).catch(() => {}); };   // fire and forget (failures already show "save failed")
 const settleSaves = () => (idbOk ? idb.settle() : Promise.resolve());
 let layouts = boot.L;
-function storeLayouts() { persist('layouts', layouts); touchProject(); return true; }
+function storeLayouts() { if (leaving) return false; persistQuiet('layouts', layouts); touchProject(); return true; }
 let active = layouts.find(l => l.id === localStorage.getItem(ACTIVE_KEY) && l.plan === GROUND) || null;
 // working-copy keys of the floors above the ground floor (…@1, …@2); lights and "my layout" stay with the project
 const upperKeys = () => Object.keys(localStorage).filter(k => /^bhk-.+@\d+(-mine)?$/.test(k));
+const storeysOk = st => { try { return Array.isArray(JSON.parse(st)); } catch { return false; } };
 const workData = () => {
   const K = KEYS[GROUND], st = localStorage.getItem('bhk-storeys');
   const keys = {}; for (const k of upperKeys().sort()) if (!/^bhk-lights-|-mine$/.test(k)) keys[k] = localStorage.getItem(k);
   return { walls: localStorage.getItem(K.walls), furn: localStorage.getItem(K.furn), names: localStorage.getItem(K.names), floors: localStorage.getItem(K.floors),
-    up: st && JSON.parse(st).length > 1 ? JSON.stringify({ storeys: st, keys }) : null };
+    up: st && (Object.keys(keys).length || storeysOk(st)) ? JSON.stringify({ storeys: st, keys }) : null };
 };
 // the last autosave may not have reached the database before the page closed: catch up now
 if (active && Object.entries(workData()).some(([k, v]) => (active[k] ?? null) !== v)) { Object.assign(active, workData(), { updated: Date.now() }); queueMicrotask(storeLayouts); }
 const workSig = () => { const d = workData(); return [d.walls, d.furn, d.names, d.floors, d.up].join('\u0001'); };
 let lastSig = workSig(), lastThumb = 0, savedAt = active ? Date.now() : 0;
+// project-level settings that don't belong to a layout; checked by flush()
+const projSig = () => [ACTIVE_KEY, 'bhk-plan', 'bhk-doors', 'bhk-show-above', SUN_KEY, ...Object.keys(PLANS).map(p => `bhk-lights-${p}`)]
+  .map(k => localStorage.getItem(k)).join('\u0001');
+let lastProjSig = projSig();
 const curNameEl = document.getElementById('curName'), saveStateEl = document.getElementById('saveState'), lyList = document.getElementById('lyList');
 
 const thumbCam = new THREE.PerspectiveCamera(34, 1, 1, 800);
@@ -2334,6 +2806,8 @@ const ago = t => {
   return s < 45 ? 'just now' : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 86400 ? `${Math.round(s / 3600)} h ago`
     : new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 };
+// only our own JPEG / PNG thumbnails go into a style attribute (anything else could break out of it)
+const safeThumb = t => (typeof t === 'string' && /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(t) ? t : null);
 var renderLayouts = function () {
   const dirty = !active && localStorage.getItem(DIRTY_KEY) === GROUND;
   curNameEl.textContent = active ? active.name : PLAN_NAME[GROUND];
@@ -2343,10 +2817,10 @@ var renderLayouts = function () {
   saveStateEl.classList.toggle('dirty', !active && dirty);
   const list = [...layouts].sort((a, b) => b.updated - a.updated);
   lyList.innerHTML = list.length ? list.map(l => `
-    <div class="ly ${l === active ? 'cur' : ''}" data-id="${l.id}" title="${l === active ? 'Open now' : 'Click to open'}">
-      <div class="th" style="${l.thumb ? `background-image:url(${l.thumb})` : ''}">${l.thumb ? '' : '⌂'}</div>
+    <div class="ly ${l === active ? 'cur' : ''}" data-id="${escH(l.id)}" title="${l === active ? 'Open now' : 'Click to open'}">
+      <div class="th" style="${safeThumb(l.thumb) ? `background-image:url(${safeThumb(l.thumb)})` : ''}">${safeThumb(l.thumb) ? '' : '⌂'}</div>
       <div class="meta"><span class="nm">${escH(l.name)}</span>
-        <span class="sm">${l === active ? '<span class="tag">● open now</span> · ' : ''}${PLAN_NAME[l.plan] || l.plan}</span>
+        <span class="sm">${l === active ? '<span class="tag">● open now</span> · ' : ''}${escH(PLAN_NAME[l.plan] || l.plan)}</span>
         <span class="sm">saved ${ago(l.updated)}</span>
         <span class="acts"><button data-a="rename">Rename</button><button data-a="dup" title="Make a copy">Copy</button><button data-a="del" class="danger">Delete</button></span>
       </div>
@@ -2354,6 +2828,8 @@ var renderLayouts = function () {
 };
 function flush() {                                       // write the working copy into the open layout
   if (leaving) return false;
+  const ps = projSig();
+  if (ps !== lastProjSig) { lastProjSig = ps; touchProject(); }     // floors, lights, sun, doors: the project changed too
   const sig = workSig();
   if (sig === lastSig) return false;
   lastSig = sig;
@@ -2361,7 +2837,7 @@ function flush() {                                       // write the working co
     Object.assign(active, workData(), { updated: Date.now() });
     if (Date.now() - lastThumb > 4000) { active.thumb = captureThumb() || active.thumb; lastThumb = Date.now(); }
     storeLayouts(); savedAt = Date.now();
-  } else localStorage.setItem(DIRTY_KEY, GROUND);
+  } else { localStorage.setItem(DIRTY_KEY, GROUND); touchProject(); }   // work outside a saved layout still belongs to the project
   renderLayouts();
   return true;
 }
@@ -2398,7 +2874,13 @@ function loadLayout(l) {
   for (const k of ['walls', 'furn', 'names', 'floors']) { if (l[k] == null) localStorage.removeItem(K[k]); else localStorage.setItem(K[k], l[k]); }
   for (const k of upperKeys()) if (!/^bhk-lights-|-mine$/.test(k)) localStorage.removeItem(k);
   localStorage.removeItem('bhk-storeys'); localStorage.setItem('bhk-level', '0');
-  try { if (l.up) { const u = JSON.parse(l.up); localStorage.setItem('bhk-storeys', u.storeys); for (const [k, v] of Object.entries(u.keys || {})) localStorage.setItem(k, v); } } catch {}
+  try {
+    if (l.up) {
+      const u = JSON.parse(l.up);
+      if (typeof u.storeys === 'string' && storeysOk(u.storeys)) localStorage.setItem('bhk-storeys', u.storeys);
+      for (const [k, v] of Object.entries(u.keys || {})) if (/^bhk-.+@\d+/.test(k) && typeof v === 'string') localStorage.setItem(k, v);
+    }
+  } catch {}
   localStorage.setItem('bhk-plan', l.plan); localStorage.setItem(ACTIVE_KEY, l.id);
   localStorage.removeItem(DIRTY_KEY);
   sunSt.playing = false; saveSun();
@@ -2469,7 +2951,7 @@ document.getElementById('starters').addEventListener('click', async e => {
 });
 addEventListener('beforeunload', () => { if (!leaving) flush(); });
 renderLayouts();
-if (active && !active.thumb) setTimeout(() => { active.thumb = captureThumb(); lastThumb = Date.now(); storeLayouts(); renderLayouts(); }, 1500);
+if (active && !active.thumb) setTimeout(() => { if (leaving) return; active.thumb = captureThumb(); lastThumb = Date.now(); storeLayouts(); renderLayouts(); }, 1500);
 
 /* ---------------- projects ----------------
    A project = a set of saved layouts plus its working copies, room names, light switches and sun / door
@@ -2481,11 +2963,13 @@ const PROJECT_KEYS = () => [LAYOUTS_KEY, ACTIVE_KEY, DIRTY_KEY, 'bhk-plan', SUN_
 var projects = boot.P;
 var project = projects.find(p => p.id === localStorage.getItem(PROJ_ACTIVE)) || null;
 const pjList = document.getElementById('pjList');
-function storeProjects() { persist('projects', projects); scheduleSync(); return true; }
+function storeProjects() { if (leaving) return false; persistQuiet('projects', projects); scheduleSync(); return true; }
+// a change time that always moves forward, even if this computer's clock is behind the one that last synced
+const bump = p => (p.updated = Math.max(Date.now(), (p.syncedAt || 0) + 1, (p.updated || 0) + 1));
 function touchProject() {                               // keep the open project's card up to date
   if (!project || leaving) return;
   const newest = [...layouts].sort((a, b) => b.updated - a.updated)[0];
-  project.updated = Date.now(); project.count = layouts.length; project.thumb = newest?.thumb || project.thumb || null;
+  bump(project); project.count = layouts.length; project.thumb = newest?.thumb || project.thumb || null;
   storeProjects();
 }
 const captureProject = () => {
@@ -2503,13 +2987,13 @@ function renderProjects() {
   document.getElementById('projState').textContent = project ? '✓ saved' : hasWork() ? '● not saved' : '';
   document.getElementById('projState').classList.toggle('dirty', !project && hasWork());
   document.getElementById('pjSave').textContent = project ? 'Rename…' : 'Save project…';
-  document.getElementById('pjCount').textContent = projects.length;
-  const list = [...projects].sort((a, b) => b.updated - a.updated);
+  document.getElementById('pjCount').textContent = projects.filter(p => p === project || mine(p)).length;
+  const list = [...projects].filter(p => p === project || mine(p)).sort((a, b) => b.updated - a.updated);
   pjList.innerHTML = list.length ? list.map(p => `
-    <div class="ly pj ${p === project ? 'cur' : ''}" data-id="${p.id}" title="${p === project ? 'Open now' : 'Click to open'}">
-      <div class="th" style="${p.thumb ? `background-image:url(${p.thumb})` : ''}">${p.thumb ? '' : '🗂'}</div>
+    <div class="ly pj ${p === project ? 'cur' : ''}" data-id="${escH(p.id)}" title="${p === project ? 'Open now' : 'Click to open'}">
+      <div class="th" style="${safeThumb(p.thumb) ? `background-image:url(${safeThumb(p.thumb)})` : ''}">${safeThumb(p.thumb) ? '' : '🗂'}</div>
       <div class="meta"><span class="nm">${escH(p.name)}</span>
-        <span class="sm">${p === project ? '<span class="tag">● open now</span> · ' : ''}${p.count || 0} layout${p.count === 1 ? '' : 's'}</span>
+        <span class="sm">${p === project ? '<span class="tag">● open now</span> · ' : ''}${+p.count || 0} layout${+p.count === 1 ? '' : 's'}</span>
         <span class="sm">saved ${ago(p.updated)}</span>
         <span class="acts"><button data-a="rename">Rename</button><button data-a="dup" title="Make a copy">Copy</button><button data-a="del" class="danger">Delete</button></span>
       </div>
@@ -2519,18 +3003,21 @@ async function nameProject(title, msg, value, ok) {
   const v = await ask({ title, msg, input: value, buttons: [{ label: 'Cancel', value: null }, { label: ok, value: 'ok', cls: 'on' }] });
   return v === 'ok' ? mInput.value.trim().slice(0, 60) : null;
 }
+const newPid = () => 'P' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+// projects of the person signed in (or of nobody yet); someone else's synced projects on a shared computer stay out of view
+const mine = p => !p.owner || !cloudUser || p.owner === cloudUser.id;
 const nextProjName = () => { let n = projects.length + 1; while (projects.some(p => p.name === `Project ${n}`)) n++; return `Project ${n}`; };
 async function saveProject() {
   if (project) {                                         // already saved: rename it
     const n = await nameProject('Rename project', '', project.name, 'Rename');
-    if (n) { project.name = n; project.updated = Date.now(); storeProjects(); renderProjects(); renderLayouts(); }
+    if (n) { project.name = n; bump(project); storeProjects(); renderProjects(); renderLayouts(); }
     return !!n;
   }
   const n = await nameProject('Save this project', 'Keeps all its layouts, room names, light switches and settings together under one name.', nextProjName(), 'Save');
   if (!n) return false;
   flush();
   const now = Date.now();
-  project = { id: 'P' + now.toString(36) + Math.random().toString(36).slice(2, 6), name: n, created: now, updated: now, count: 0, thumb: null, data: null };
+  project = { id: newPid(), name: n, created: now, updated: now, count: 0, thumb: null, data: null, owner: cloudUser?.id || null };
   projects.push(project); touchProject();
   localStorage.setItem(PROJ_ACTIVE, project.id);
   renderProjects(); renderLayouts();
@@ -2545,20 +3032,29 @@ async function guardProject(what) {
   if (v === 'save') return saveProject();
   return v === 'discard';
 }
+// keys a project may bring back with it: its own working copy and settings, never sign-in or sync bookkeeping
+const restorable = k => typeof k === 'string' && /^bhk-/.test(k) && ![PROJ_ACTIVE, DEL_KEY, 'bhk-ui-v1', 'bhk-tab'].includes(k);
 async function switchTo(p) {                              // pack the open project away and unpack p (or start blank)
+  if (leaving) return;
   sunSt.playing = false;
-  if (project && project !== p) project.data = captureProject();
+  const out = project && project !== p ? project : null;
+  if (out) out.data = captureProject();
+  try { await persist('projects', projects); }          // the packed copy must be stored before the working copy goes
+  catch (e) {
+    if (out) out.data = null;
+    await ask({ title: 'Couldn’t save your work', msg: 'This browser is out of storage space, so the project wasn’t switched. Free some space (delete old projects or layouts) and try again.', buttons: [{ label: 'OK', value: null, cls: 'on' }] });
+    return;
+  }
   leaving = true;
   clearProject();
   let next = [];
   if (p) {
     for (const [k, v] of Object.entries(p.data || {})) {
-      if (k === LAYOUTS_KEY) { try { next = JSON.parse(v) || []; } catch {} } else localStorage.setItem(k, v);
+      if (k === LAYOUTS_KEY) { try { next = JSON.parse(v) || []; } catch {} } else if (restorable(k) && typeof v === 'string') localStorage.setItem(k, v);
     }
     p.data = null; localStorage.setItem(PROJ_ACTIVE, p.id);
   } else localStorage.removeItem(PROJ_ACTIVE);
-  persist('layouts', next); storeProjects();
-  await settleSaves();
+  await Promise.allSettled([persist('layouts', next), persist('projects', projects)]);
   location.reload();
 }
 async function openProject(p) {
@@ -2573,7 +3069,7 @@ async function newProject() {
   flush(); touchProject();
   const now = Date.now();
   // a new project starts on a bare 800 sq ft floor; pick a starter layout from the Projects tab
-  const p = { id: 'P' + now.toString(36) + Math.random().toString(36).slice(2, 6), name: n, created: now, updated: now, count: 0, thumb: null, data: { 'bhk-plan': 'blank' } };
+  const p = { id: newPid(), name: n, created: now, updated: now, count: 0, thumb: null, data: { 'bhk-plan': 'blank' }, owner: cloudUser?.id || null };
   projects.push(p);
   switchTo(p);
 }
@@ -2583,11 +3079,11 @@ pjList.addEventListener('click', async e => {
   const a = e.target.closest('[data-a]')?.dataset.a;
   if (a === 'rename') {
     const n = await nameProject('Rename project', '', p.name, 'Rename');
-    if (n) { p.name = n; p.updated = Date.now(); storeProjects(); renderProjects(); renderLayouts(); }
+    if (n) { p.name = n; bump(p); storeProjects(); renderProjects(); renderLayouts(); }
   } else if (a === 'dup') {
     if (p === project) { flush(); touchProject(); }
     const now = Date.now();
-    projects.push({ ...p, id: 'P' + now.toString(36) + Math.random().toString(36).slice(2, 6), name: `${p.name} copy`, created: now, updated: now,
+    projects.push({ ...p, id: newPid(), name: `${p.name} copy`, created: now, updated: now, syncedAt: 0, owner: cloudUser?.id || null,
       data: p === project ? captureProject() : { ...(p.data || {}) } });
     storeProjects(); renderProjects();
   } else if (a === 'del') {
@@ -2596,7 +3092,7 @@ pjList.addEventListener('click', async e => {
       buttons: [{ label: 'Cancel', value: null }, { label: 'Delete project', value: 'del', cls: 'danger' }] });
     if (v !== 'del') return;
     projects = projects.filter(x => x !== p);
-    cloudForget(p.id);
+    cloudForget(p);
     if (p !== project) { storeProjects(); renderProjects(); return; }
     project = null;                                      // deleting the open one: nothing to pack away
     switchTo([...projects].sort((a, b) => b.updated - a.updated)[0] || null);
@@ -2608,6 +3104,26 @@ setInterval(() => { if (document.querySelector('.pane.on')?.dataset.pane === 'la
 { const rl = renderLayouts; renderLayouts = function () { rl(); renderProjects(); }; }
 renderLayouts();
 
+/* ---------------- one tab at a time ----------------
+   Two tabs on the same projects would save over each other (each keeps its own copy of the lists).
+   The tab opened last takes over; older tabs stop saving and show a notice with a way back. */
+const TAB_KEY = 'bhk-tab', TAB_ID = Math.random().toString(36).slice(2);
+function pauseTab() {
+  if (document.getElementById('tabPause')) return;
+  leaving = true; clearTimeout(syncTimer);
+  if (mode === 'walk') walk.keys.clear();
+  const el = document.createElement('div'); el.id = 'tabPause'; el.setAttribute('role', 'alertdialog'); el.setAttribute('aria-modal', 'true');
+  el.innerHTML = `<div class="tp"><b>Home Planner is open in another tab</b>
+    <p>To keep your work safe, only one tab can make changes at a time. Your work is saved in the other tab.</p>
+    <button class="on">Use it here instead</button></div>`;
+  el.querySelector('button').onclick = () => location.reload();
+  document.body.appendChild(el);
+  addEventListener('keydown', e => { if (!e.target.closest?.('#tabPause')) { e.stopPropagation(); e.preventDefault(); } }, true);
+  setTimeout(() => el.querySelector('button').focus(), 0);
+}
+addEventListener('storage', e => { if (e.key === TAB_KEY && e.newValue && !e.newValue.startsWith(TAB_ID)) pauseTab(); });
+try { localStorage.setItem(TAB_KEY, `${TAB_ID}:${Date.now()}`); } catch {}
+
 /* ---------------- cloud: sign in and sync projects (Supabase) ----------------
    Signed in, every saved project is uploaded to your account and downloaded on any other browser or
    computer where you sign in. The copy on this device (IndexedDB) keeps working offline; the newest
@@ -2615,84 +3131,128 @@ renderLayouts();
 const cfg = await import('./cloud-config.js').catch(() => ({}));
 const cloudOn = !!(cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY);
 const cloudEl = document.getElementById('cloud');
-const DEL_KEY = 'bhk-cloud-deletes';
-var sb = null, cloudUser = null, syncTimer = 0, syncing = false, lastSync = 0, cloudMsg = '', otpEmail = '', pulledFor = null;
-function cloudForget(id) {
-  const d = new Set(JSON.parse(localStorage.getItem(DEL_KEY) || '[]')); d.add(id);
-  localStorage.setItem(DEL_KEY, JSON.stringify([...d])); scheduleSync();
+var sb = null, cloudUser = null, syncTimer = 0, syncing = false, syncAgain = false, lastSync = 0, cloudMsg = '', otpEmail = '', pulledFor = null;
+// deletes waiting to reach the cloud: [{ id, owner }] (owner = the account it belonged to, null = never synced)
+const pendingDels = () => {
+  try { const a = JSON.parse(localStorage.getItem(DEL_KEY) || '[]'); return Array.isArray(a) ? a.map(d => (typeof d === 'string' ? { id: d, owner: null } : d)).filter(d => d?.id) : []; }
+  catch { return []; }
+};
+function cloudForget(p) {
+  const d = pendingDels().filter(x => x.id !== p.id); d.push({ id: p.id, owner: p.owner || cloudUser?.id || null });
+  localStorage.setItem(DEL_KEY, JSON.stringify(d)); scheduleSync();
 }
 function scheduleSync(ms = 3000) {
   if (!cloudUser || leaving) return;
   clearTimeout(syncTimer); syncTimer = setTimeout(() => pushAll(), ms);
 }
+const chunks = (a, n) => { const out = []; for (let i = 0; i < a.length; i += n) out.push(a.slice(i, i + n)); return out; };
+// one sync at a time; a request that arrives meanwhile runs once the current one is done
+function syncDone() {
+  syncing = false; renderCloud(); renderProjects();
+  if (syncAgain && !leaving) { syncAgain = false; scheduleSync(500); }
+}
 const toastEl = document.getElementById('toast');
 function toast(t) { toastEl.textContent = t; toastEl.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => toastEl.classList.remove('show'), 4000); }
 async function pushAll() {
-  if (!sb || !cloudUser || leaving || syncing) return;
+  if (!sb || !cloudUser || leaving) return;
+  if (syncing) { syncAgain = true; return; }
   syncing = true; renderCloud();
+  const uid = cloudUser.id;
   try {
     if (project) flush();
-    const dirty = projects.filter(p => (p.syncedAt || 0) < (p.updated || 0) || !p.syncedAt);
-    const dels = JSON.parse(localStorage.getItem(DEL_KEY) || '[]');
-    const rows = [
-      ...dirty.map(p => ({ user_id: cloudUser.id, id: p.id, name: p.name, updated: p.updated || Date.now(), deleted: false,
-        data: { created: p.created, count: p.count || 0, thumb: p.thumb || null, store: p === project ? captureProject() : p.data } })),
-      ...dels.map(id => ({ user_id: cloudUser.id, id, name: '', updated: Date.now(), deleted: true, data: null })),
-    ];
-    if (rows.length) {
-      const { error } = await sb.from('projects').upsert(rows, { onConflict: 'user_id,id' });
+    // only this account's projects (or ones nobody has synced yet); a packed project must have its data
+    const dirty = projects.filter(p => mine(p) && (!p.syncedAt || p.syncedAt < (p.updated || 0)) && (p === project || p.data));
+    const dels = pendingDels().filter(d => !d.owner || d.owner === uid);
+    const rows = dirty.map(p => ({ p, ver: p.updated || Date.now(), row: { user_id: uid, id: p.id, name: p.name, updated: p.updated || Date.now(), deleted: false,
+      data: { created: p.created, count: p.count || 0, thumb: safeThumb(p.thumb), store: p === project ? captureProject() : p.data } } }));
+    for (const part of chunks(rows, 5)) {             // a few at a time: one huge project can't block the rest
+      const { error } = await sb.from('projects').upsert(part.map(r => r.row), { onConflict: 'user_id,id' });
       if (error) throw error;
-      for (const p of dirty) p.syncedAt = p.updated || Date.now();
-      localStorage.removeItem(DEL_KEY);
-      persist('projects', projects);
+      for (const r of part) { r.p.syncedAt = r.ver; r.p.owner = uid; }   // the version that was sent, not any edit made since
     }
+    if (dels.length) {
+      const { error } = await sb.from('projects').upsert(dels.map(d => ({ user_id: uid, id: d.id, name: '', updated: Date.now(), deleted: true, data: null })), { onConflict: 'user_id,id' });
+      if (error) throw error;
+      const sent = new Set(dels.map(d => d.id));       // keep deletes made while this was uploading
+      localStorage.setItem(DEL_KEY, JSON.stringify(pendingDels().filter(d => !sent.has(d.id))));
+    }
+    if (rows.length) persistQuiet('projects', projects);
     lastSync = Date.now(); cloudMsg = '';
   } catch (e) { console.warn('cloud sync failed', e); cloudMsg = `Sync failed: ${e.message || e}`; }
-  syncing = false; renderCloud(); renderProjects();
+  syncDone();
 }
 async function pullAll() {
   if (!sb || !cloudUser || leaving) return;
+  if (syncing) { syncAgain = true; return; }
   syncing = true; renderCloud();
+  const uid = cloudUser.id;
+  let next = null;
   try {
-    const { data: rows, error } = await sb.from('projects').select('id,name,updated,deleted');
-    if (error) throw error;
+    const rows = [];
+    for (let from = 0; ; from += 1000) {               // the API returns at most 1000 rows per request
+      const { data, error } = await sb.from('projects').select('id,name,updated,deleted').order('id').range(from, from + 999);
+      if (error) throw error;
+      rows.push(...data);
+      if (data.length < 1000) break;
+    }
     const local = new Map(projects.map(p => [p.id, p]));
-    const want = rows.filter(r => !r.deleted && (!local.has(r.id) || r.updated > (local.get(r.id).updated || 0)));
+    const gonePending = new Set(pendingDels().map(d => d.id));   // deleted here, not uploaded yet: don't bring it back
+    const want = rows.filter(r => !r.deleted && !gonePending.has(r.id) && (!local.has(r.id) || r.updated > (local.get(r.id).updated || 0)));
     let changed = false, openNewer = null, openGone = false;
-    if (want.length) {
-      const { data: full, error: e2 } = await sb.from('projects').select('*').in('id', want.map(r => r.id));
+    for (const ids of chunks(want.map(r => r.id), 50)) {
+      const { data: full, error: e2 } = await sb.from('projects').select('*').in('id', ids);
       if (e2) throw e2;
       for (const r of full) {
-        const rec = { id: r.id, name: r.name, created: r.data?.created || r.updated, updated: r.updated, count: r.data?.count || 0,
-          thumb: r.data?.thumb || null, data: r.data?.store || {}, syncedAt: r.updated };
         const loc = local.get(r.id);
+        if (loc && (loc.updated || 0) >= r.updated) continue;   // edited here while this was downloading
+        const rec = { id: r.id, name: String(r.name || 'Project'), created: r.data?.created || r.updated, updated: r.updated, count: +r.data?.count || 0,
+          thumb: safeThumb(r.data?.thumb), data: r.data?.store && typeof r.data.store === 'object' ? r.data.store : {}, syncedAt: r.updated, owner: uid };
         if (!loc) projects.push(rec);
-        else if (loc === project) openNewer = rec;      // changed on another device: load it below
+        else if (loc === project) openNewer = rec;      // changed on another device: offer it below
         else Object.assign(loc, rec);
         changed = true;
       }
     }
     for (const r of rows) if (r.deleted && local.has(r.id) && (local.get(r.id).updated || 0) <= r.updated) {
       const loc = local.get(r.id);
+      if (loc.owner && loc.owner !== uid) continue;
       if (loc === project) openGone = true; else projects = projects.filter(x => x !== loc);
       changed = true;
     }
-    syncing = false;
-    if (openNewer) {                                   // swap in the newer copy of the open project
-      const p = project; project = null; Object.assign(p, openNewer);
-      toast(`“${p.name}” was updated on another device — loading the latest version`);
-      setTimeout(() => switchTo(p), 1200); return;
+    if (changed) { persistQuiet('projects', projects); renderProjects(); }
+    lastSync = Date.now(); cloudMsg = '';
+    next = { openNewer, openGone, changed };
+  } catch (e) { console.warn('cloud pull failed', e); cloudMsg = `Sync failed: ${e.message || e}`; }
+  syncing = false; renderCloud();
+  if (!next) return syncDone();
+  if (next.openNewer && project) {                     // the open project changed on another device
+    const p = project, rec = next.openNewer;
+    const unsynced = !p.syncedAt || p.syncedAt < (p.updated || 0);
+    const v = unsynced ? await ask({ title: `“${p.name}” changed on another device`,
+      msg: 'You also have changes here that haven’t been uploaded yet. Load the other device’s version (your changes here are replaced), or keep yours (they replace the other version).',
+      buttons: [{ label: 'Keep mine', value: 'mine' }, { label: 'Load the other version', value: 'load', cls: 'on' }] }) : 'load';
+    if (v === 'load' && project === p && !leaving) {
+      toast(`Loading the latest “${p.name}”…`);
+      project = null; Object.assign(p, rec);
+      return switchTo(p);
     }
-    if (openGone) {
-      const gone = project; project = null; projects = projects.filter(x => x !== gone);
-      toast(`“${gone.name}” was deleted on another device`);
-      setTimeout(() => switchTo([...projects].sort((a, b) => b.updated - a.updated)[0] || null), 1200); return;
+    bump(p); storeProjects();                          // keep mine: it becomes the newest copy and uploads
+  }
+  if (next.openGone && project && !leaving) {
+    const gone = project;
+    const v = await ask({ title: `“${gone.name}” was deleted on another device`, msg: 'Keep a copy on this device as a new project, or let it go?',
+      buttons: [{ label: 'Keep a copy', value: 'keep' }, { label: 'Let it go', value: 'go', cls: 'danger' }] });
+    if (v === 'go' && project === gone) {
+      project = null; projects = projects.filter(x => x !== gone);
+      return switchTo([...projects].filter(mine).sort((a, b) => b.updated - a.updated)[0] || null);
     }
-    if (changed) { persist('projects', projects); renderProjects(); }
-    await pushAll();                                   // upload anything only this device has
-    if (changed) toast('Your projects are synced');
-  } catch (e) { syncing = false; console.warn('cloud pull failed', e); cloudMsg = `Sync failed: ${e.message || e}`; renderCloud(); }
+    if (project === gone) { gone.id = newPid(); gone.syncedAt = 0; gone.owner = uid; localStorage.setItem(PROJ_ACTIVE, gone.id); bump(gone); storeProjects(); }
+  }
+  syncDone();
+  await pushAll();                                     // upload anything only this device has
+  if (next.changed) toast('Your projects are synced');
 }
+const waitSync = async () => { for (let i = 0; syncing && i < 100; i++) await new Promise(r => setTimeout(r, 100)); };
 let authMode = 'in', draftEmail = '', noAccount = false;
 const USER_ICON = '<svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>';
 // the button at the top right: "Sign in", or your initial with a sync dot once you're signed in
@@ -2778,7 +3338,26 @@ cloudEl?.addEventListener('click', async e => {
     cloudMsg = error ? error.message : ''; noAccount = false; renderCloud();
   } else if (c === 'back') { otpEmail = ''; cloudMsg = ''; noAccount = false; renderCloud(); }
   else if (c === 'sync') { await pullAll(); }
-  else if (c === 'out') { await pushAll(); await sb.auth.signOut(); toast('Signed out · your projects stay on this device'); }
+  else if (c === 'out') {
+    await waitSync(); await pushAll(); await waitSync();
+    if (cloudMsg) {
+      const v = await ask({ title: 'Your latest changes aren’t uploaded', msg: `${cloudMsg}. If you sign out now they stay only on this device.`,
+        buttons: [{ label: 'Cancel', value: null }, { label: 'Sign out anyway', value: 'out', cls: 'danger' }] });
+      if (v !== 'out') return;
+    }
+    const uid = cloudUser?.id, synced = projects.filter(p => p.owner && p.owner === uid && p !== project);
+    let wipe = false;
+    if (synced.length) {
+      const v = await ask({ title: 'Sign out',
+        msg: `Your ${synced.length} synced project${synced.length === 1 ? '' : 's'} can stay on this device (anyone using this browser can open them), or be removed from it. They stay safe in your account either way.`,
+        buttons: [{ label: 'Cancel', value: null }, { label: 'Remove from this device', value: 'wipe' }, { label: 'Keep on this device', value: 'keep', cls: 'on' }] });
+      if (v == null) return;
+      wipe = v === 'wipe';
+    }
+    await sb.auth.signOut({ scope: 'local' });          // this browser only; other devices stay signed in
+    if (wipe) { projects = projects.filter(p => !synced.includes(p)); persistQuiet('projects', projects); renderProjects(); }
+    toast(wipe ? 'Signed out · your synced projects were removed from this device' : 'Signed out · your projects stay on this device');
+  }
 });
 cloudEl?.addEventListener('keydown', e => {
   e.stopPropagation();                                 // typing here must not walk / move furniture
@@ -2788,9 +3367,9 @@ cloudEl?.addEventListener('keydown', e => {
   else if (e.target.id === 'cCode') cloudEl.querySelector('[data-c="verify"]')?.click();
 });
 renderCloud();
-if (cloudOn) {
+if (cloudOn) (async () => {                             // loads in the background: a slow network never holds up the editors
   try {
-    const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
+    const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/+esm');
     sb = createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'implicit' } });
     sb.auth.onAuthStateChange((ev, session) => {
       cloudUser = session?.user || null;
@@ -2802,7 +3381,7 @@ if (cloudOn) {
     setInterval(() => { if (cloudUser && !document.hidden) pullAll(); }, 60000);   // pick up other devices' changes
     addEventListener('focus', () => { if (cloudUser && Date.now() - lastSync > 15000) pullAll(); });
   } catch (e) { console.warn('Supabase failed to load', e); cloudMsg = 'Could not reach the cloud service'; renderCloud(); }
-}
+})();
 
 /* ---------------- wall editor hookup ---------------- */
 const api = {
@@ -2863,7 +3442,11 @@ try {
     restore: () => buildFloors(ROOMS),            // the real rooms again (hover tips, double-click rename)
     previewOne: (piece, all) => {
       const m = floorMeshes.find(m => m.userData.room === piece);
-      if (m && !HOLES.length && piece.type !== 'stairs') placeFloor(m); else buildFloors(all);
+      const hits = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+      const alone = !all.some(o => o !== piece && o.type !== 'duct' && hits(o.r, piece.r))
+        && floorMeshes.filter(x => x.userData.room === piece).length === 1 && !m?.userData.rect;
+      // a piece that overlaps nothing just moves; otherwise the cut-outs have to be worked out again
+      if (m && alone && !HOLES.length && piece.type !== 'stairs' && !floorMeshes.some(x => x.userData.rect)) placeFloor(m); else buildFloors(all);
     },
     commit: commitFloors,
     unionArea,
@@ -2894,7 +3477,7 @@ function saveStoreys() {
 function switchLevel(k, extra = {}) {
   if (leaving || k < 0 || k >= STOREYS.length || k === LEVEL) return;
   const v = mode === 'walk'
-    ? { mode, x: camera.position.x, z: camera.position.z, yaw: walk.yaw, pitch: walk.pitch, y: camera.position.y - EYE - (k - LEVEL) * LEVEL_H }
+    ? { mode, x: camera.position.x, z: camera.position.z, yaw: walk.yaw, pitch: walk.pitch, y: camera.position.y - EYE - (k - LEVEL) * LEVEL_H, wallH: walk.prevWallH }
     : { mode, pos: camera.position.toArray(), target: controls.target.toArray(), wallH };
   sessionStorage.setItem('bhk-resume', JSON.stringify({ level: k, ...v, ...extra }));
   localStorage.setItem('bhk-level', String(k));
@@ -2952,7 +3535,8 @@ async function addStorey() {
     localStorage.setItem(keyOf(n, 'walls'), JSON.stringify(wl));
     localStorage.setItem(keyOf(n, 'floors'), JSON.stringify(pieces));
     if (names) localStorage.setItem(keyOf(n, 'names'), names);
-    localStorage.setItem(keyOf(n, 'furn'), JSON.stringify({ stored: 'all' }));   // plan furniture starts in storage
+    let paintBelow = null; try { paintBelow = JSON.parse(localStorage.getItem(keyOf(src, 'furn')) || 'null')?.paint ?? null; } catch {}
+    localStorage.setItem(keyOf(n, 'furn'), JSON.stringify({ stored: 'all', ...(paintBelow != null ? { paint: paintBelow } : {}) }));   // plan furniture starts in storage
     saveStoreys();
     return switchLevel(n);
   }
@@ -3050,6 +3634,7 @@ try {
   if (rs && rs.level === LEVEL) {
     if (rs.mode === 'walk') {
       setMode('walk');
+      if (typeof rs.wallH === 'number') walk.prevWallH = rs.wallH;
       walk.obstacles = walkObstacles();
       if (canStand(rs.x, rs.z)) {
         camera.position.set(rs.x, EYE + (rs.y || 0), rs.z);

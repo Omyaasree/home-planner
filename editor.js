@@ -29,18 +29,24 @@ export function formatFtIn(ft) {
   return `${sign}${f}'${inches}"`;
 }
 
-// Accepts 12'6"  12' 6  12'  12.5  150"  12 6  (also ft / in suffixes). Returns feet or null.
+// Accepts 12'6"  12' 6  12'-6"  12'  12.5  150"  12 6  6 1/2"  12' 6 1/2"  (also ft / in suffixes). Returns feet or null.
 export function parseFtIn(str) {
   const s = String(str).trim().toLowerCase()
     .replace(/[’′]/g, "'").replace(/[”″]/g, '"')
-    .replace(/\s*(feet|foot|ft)\b\s*/g, "'").replace(/\s*(inches|inch|in)\b\s*/g, '"');
-  const n = '(\\d+(?:\\.\\d+)?|\\.\\d+)';
-  let m;
-  let ft = null;
-  if ((m = s.match(new RegExp(`^${n}\\s*'\\s*(?:${n}\\s*"?)?$`)))) ft = +m[1] + (m[2] ? +m[2] / 12 : 0);
-  else if ((m = s.match(new RegExp(`^${n}\\s*"$`)))) ft = +m[1] / 12;
-  else if ((m = s.match(new RegExp(`^${n}\\s+${n}"?$`)))) ft = +m[1] + +m[2] / 12;
-  else if ((m = s.match(new RegExp(`^${n}$`)))) ft = +m[1];
+    .replace(/\s*(feet|foot|ft)\b\s*/g, "'").replace(/\s*(inches|inch|in)\b\s*/g, '"')
+    .replace(/'\s*-\s*/, "' ");                          // 12'-6"
+  // a number: 6  6.5  .5  1/2  6 1/2
+  const n = '(\\d+(?:\\.\\d+)?(?:\\s+\\d+\\/\\d+)?|\\d+\\/\\d+|\\.\\d+)';
+  const val = t => t.trim().split(/\s+/).reduce((a, x) => { const [p, q] = x.split('/'); return a + (q ? +p / +q : +p); }, 0);
+  let m, ft = null;
+  if ((m = s.match(new RegExp(`^${n}\\s*'\\s*(?:${n}\\s*"?)?$`)))) {
+    const inch = m[2] ? val(m[2]) : 0;
+    if (inch >= 12) return null;                          // 5'12" is a typo, not 6'
+    ft = val(m[1]) + inch / 12;
+  }
+  else if ((m = s.match(new RegExp(`^${n}\\s*"$`)))) ft = val(m[1]) / 12;
+  else if ((m = s.match(new RegExp(`^${n}$`)))) ft = val(m[1]);
+  else if ((m = s.match(/^(\d+)\s+(\d+(?:\.\d+)?)"?$/))) { if (+m[2] >= 12) return null; ft = +m[1] + +m[2] / 12; }
   return ft != null && isFinite(ft) && ft > 0 ? ft : null;
 }
 
@@ -181,6 +187,9 @@ export function initEditor(api) {
   panel.id = 'editor';
   panel.innerHTML = PANEL_HTML;
   document.body.appendChild(panel);
+
+  // every field gets its row's label as its accessible name (the labels are plain text beside them)
+  panel.querySelectorAll('.row').forEach(r => { const f = r.querySelector('input,select'), t = r.querySelector(':scope > span'); if (f && t && !f.hasAttribute('aria-label')) f.setAttribute('aria-label', t.textContent.trim()); });
   const el = {};
   panel.querySelectorAll('[data-k]').forEach((n) => { el[n.dataset.k] = n; });
 
@@ -592,7 +601,7 @@ export function initEditor(api) {
     pushState();
   }
   // heights accept 0 (full-height window)
-  const parseH = (v) => (/^\s*0+(\.0*)?\s*['"]?\s*$/.test(String(v)) ? 0 : parseFtIn(v));
+  const parseH = (v) => { const f = parseFtIn(v); if (f != null) return f; const t = String(v); return /^[\s0.'"]*$/.test(t) && /0/.test(t) ? 0 : null; };   // 0, 0", 0'0"…
   function applyWinField(key) {
     const w = selWall();
     if (!w || w.type !== 'window') return;
@@ -687,7 +696,8 @@ export function initEditor(api) {
       return;
     }
 
-    if (tool === 'window') {
+    // the window tool places windows, except on the handles of the window you have selected (they resize it)
+    if (tool === 'window' && !(selWall()?.type === 'window' && pickHandle(e) != null)) {
       const id = pickWall(e);
       const W = findWall(id);
       if (W && W.type === 'wall' && p) {
@@ -833,7 +843,7 @@ export function initEditor(api) {
 
   // ---------- keyboard ----------
   window.addEventListener('keydown', (e) => {
-    if (!editing) return;
+    if (!editing || document.querySelector('#modal.show, #gallery.show, #tabPause')) return;   // a dialog is in front
     const tag = e.target && e.target.tagName;
     if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
     if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
@@ -873,8 +883,10 @@ export function initEditor(api) {
       if (e.key === 'Enter') { e.preventDefault(); input.blur(); }
       else if (e.key === 'Escape') { input.dataset.cancel = '1'; input.blur(); }
     });
+    input.addEventListener('focus', () => { input.dataset.shown = input.value; });
     input.addEventListener('blur', () => {
-      if (input.dataset.cancel) delete input.dataset.cancel; else apply();
+      // leaving a field you didn't change must not round the shape to the inch shown in it
+      if (input.dataset.cancel) delete input.dataset.cancel; else if (input.value !== input.dataset.shown) apply();
       refreshInspector();
     });
   }

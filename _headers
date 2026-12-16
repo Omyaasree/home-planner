@@ -1,0 +1,11 @@
+# Netlify response headers (serve.py sends the same ones locally).
+# The script hash is the import map in index.html: change the import map and this hash must change too
+# (python3 serve.py prints the right one if they don't match).
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://unpkg.com https://cdn.jsdelivr.net 'sha256-VoBuPjldivnNJdqB4h8fkO+sImB5c3fOiCuLd+L8xsY='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://unpkg.com https://cdn.jsdelivr.net; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Frame-Options: DENY
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
+  Cross-Origin-Opener-Policy: same-origin
+
